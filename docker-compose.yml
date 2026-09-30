@@ -1,0 +1,62 @@
+# Vaultly DEV stack:  make up   (or: docker compose up -d --build)
+# Settings come from .env (see .env.example); every ${VAR:-default} below also works without it.
+
+x-engine-env: &engine-env
+  PORT: "8080"
+  APP_URL: ${APP_URL:-http://localhost:3000}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
+  MASTER_KEY: ${MASTER_KEY:-}
+  KEY_PROVIDER: ${KEY_PROVIDER:-openbao}
+  KEY_CACHE_TTL_SECONDS: ${KEY_CACHE_TTL_SECONDS:-60}
+  BAO_ADDR: http://openbao:8200
+  BAO_TOKEN_FILE: /token/app-token
+  DATABASE_URL: postgres://${POSTGRES_USER:-vaultly}:${POSTGRES_PASSWORD:-vaultly}@postgres:5432/${POSTGRES_DB:-vaultly}?sslmode=disable
+  REDIS_URL: redis://redis:6379/0
+  KAFKA_BROKERS: kafka:9092
+  KAFKA_AUDIT_TOPIC: ${KAFKA_AUDIT_TOPIC:-vaultly.audit}
+  RATELIMITER_URL: http://ratelimiter:8080
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SMTP_FROM: ${SMTP_FROM:-no-reply@vaultly.local}
+  WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-true}
+
+x-ratelimiter-env: &ratelimiter-env
+  POSTGRES_HOST: ratelimiter-db
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ${RATELIMITER_DB_USER:-ratelimiter}
+  POSTGRES_PASSWORD: ${RATELIMITER_DB_PASSWORD:-ratelimiter}
+  POSTGRES_DB: ${RATELIMITER_DB_NAME:-ratelimiter}
+  REDIS_ADDR: redis:6379
+  SERVER_PORT: "8080"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vaultly-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vaultly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vaultly}
+      POSTGRES_DB: ${POSTGRES_DB:-vaultly}
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: vaultly-redis
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  # Distributed-rate-limiter, built from its own source and used by the engine for every
+  # rate-limit decision. Internal only: its admin API has no auth, so never publish its port.
+volumes:
+  pgdata:
