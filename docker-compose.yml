@@ -34,7 +34,7 @@ x-ratelimiter-env: &ratelimiter-env
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: vaultly-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-vaultly}
