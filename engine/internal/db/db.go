@@ -13,10 +13,10 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Connect retries for up to ~10s so the API can start alongside Postgres.
+// Connect retries for up to ~30s so the API can start alongside Postgres.
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	var lastErr error
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 15; i++ {
 		pool, err := pgxpool.New(ctx, url)
 		if err == nil {
 			if err = pool.Ping(ctx); err == nil {
@@ -25,7 +25,7 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 			pool.Close()
 		}
 		lastErr = err
-		time.Sleep(time.Second)
+		time.Sleep(2 * time.Second)
 	}
 	return nil, fmt.Errorf("postgres unavailable: %w", lastErr)
 }
