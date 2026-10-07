@@ -85,8 +85,8 @@ func Load() (*Config, error) {
 	default:
 		return nil, fmt.Errorf("KEY_PROVIDER must be local or openbao")
 	}
-	if c.JWTSecret == "" {
-		return nil, fmt.Errorf("JWT_SECRET is required")
+	if len(c.JWTSecret) < 32 {
+		return nil, fmt.Errorf("JWT_SECRET is required and must be at least 32 characters")
 	}
 	return c, nil
 }
