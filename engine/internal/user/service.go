@@ -40,7 +40,7 @@ func NewService(repo UserRepository, box *pii.Box, sessions *auth.Manager, audit
 func NormEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
 func (s *Service) Register(ctx context.Context, req *RegisterRequest, ip string) (*Session, error) {
-	email, name := strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
+	email, name := NormEmail(req.Email), strings.TrimSpace(req.Name)
 	if _, err := mail.ParseAddress(email); err != nil {
 		return nil, ErrInvalidEmail
 	}
