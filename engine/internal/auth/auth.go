@@ -30,7 +30,7 @@ func NewManager(secret string, rdb *redis.Client) *Manager {
 }
 
 func HashPassword(p string) (string, error) {
-	b, err := bcrypt.GenerateFromPassword([]byte(p), bcrypt.DefaultCost)
+	b, err := bcrypt.GenerateFromPassword([]byte(p), 12)
 	return string(b), err
 }
 
