@@ -95,7 +95,7 @@ func (h *Handler) respond(c *gin.Context, status int, message string, s *Session
 func setRefreshCookie(c *gin.Context, token string, maxAge int) {
 	secure := c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https"
 	http.SetCookie(c.Writer, &http.Cookie{
-		Name: refreshCookie, Value: token, Path: "/", MaxAge: maxAge,
+		Name: refreshCookie, Value: token, Path: "/api/auth", MaxAge: maxAge,
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
 	})
 }
