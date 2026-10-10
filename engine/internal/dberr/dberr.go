@@ -20,7 +20,7 @@ func IsUnique(err error) bool {
 
 func IsForeignKey(err error) bool {
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == uniqueViolation
+	return errors.As(err, &pg) && pg.Code == foreignKeyViolation
 }
 
 func IsNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
