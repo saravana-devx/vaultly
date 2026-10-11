@@ -146,7 +146,7 @@ func (s *Service) guardLastAdmin(ctx context.Context, org, target uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	if isAdmin && admins < 1 {
+	if isAdmin && admins <= 1 {
 		return ErrLastAdmin
 	}
 	return nil
