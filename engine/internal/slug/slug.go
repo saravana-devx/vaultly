@@ -13,5 +13,5 @@ func Make(s string) string {
 			b.WriteRune('-')
 		}
 	}
-	return b.String()
+	return strings.Trim(b.String(), "-")
 }
