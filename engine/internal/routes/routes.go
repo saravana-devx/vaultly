@@ -1,0 +1,33 @@
+// Package routes maps URLs to handlers. Each file registers one area of the API.
+package routes
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"vaultly/internal/member"
+	"vaultly/internal/middleware"
+	"vaultly/internal/org"
+	"vaultly/internal/user"
+)
+
+type Handlers struct {
+	User *user.Handler
+	Org *org.Handler
+	Member *member.Handler
+}
+
+func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
+	r.Use(gin.Recovery(), gin.Logger(), m.CORS(), m.SecurityHeaders())
+	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+
+	api := r.Group("/api", m.Limit("ip", 120, time.Minute, middleware.ByIP))
+	registerAuth(api, h, m)
+
+	users := api.Group("", m.UserAuth(), m.Limit("user", 600, time.Minute, middleware.ByUser))
+	registerAccount(users, h)
+	registerWorkspace(users, h, m)
+
+}
