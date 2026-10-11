@@ -1,10 +1,10 @@
 package httpx
 
 const (
-	MsgInvalidBody   = "invalid request body"
-	MsgUnauthorized  = "unauthorized"
-	MsgForbidden     = "forbidden"
-	MsgNotFound      = "not found"
-	MsgInternalError = "internal error"
-	MsgTooManyReqs   = "too many requests"
+	MsgInvalidBody   = "Invalid Request Body"
+	MsgUnauthorized  = "Unauthorized"
+	MsgForbidden     = "Forbidden"
+	MsgNotFound      = "Not Found"
+	MsgInternalError = "Internal Error"
+	MsgTooManyReqs   = "Too many requests"
 )
