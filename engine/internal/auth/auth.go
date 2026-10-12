@@ -55,7 +55,7 @@ func (m *Manager) NewAccessToken(userID uuid.UUID, email string) (string, error)
 func (m *Manager) ParseAccessToken(s string) (*Claims, error) {
 	c := &Claims{}
 	t, err := jwt.ParseWithClaims(s, c, func(*jwt.Token) (any, error) { return m.secret, nil },
-		jwt.WithIssuer("vaultly"))
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("vaultly"))
 	if err != nil || !t.Valid {
 		return nil, errors.New("invalid token")
 	}
