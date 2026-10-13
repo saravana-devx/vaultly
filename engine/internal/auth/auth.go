@@ -123,7 +123,7 @@ func (m *Manager) NewRefreshToken(ctx context.Context, userID uuid.UUID) (string
 
 // ConsumeRefreshToken validates and deletes the token (single use).
 func (m *Manager) ConsumeRefreshToken(ctx context.Context, tok string) (uuid.UUID, error) {
-	v, err := m.rdb.Get(ctx, rtKey(tok)).Result()
+	v, err := m.rdb.GetDel(ctx, rtKey(tok)).Result()
 	if err != nil {
 		return uuid.Nil, errors.New("invalid refresh token")
 	}
