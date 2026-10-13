@@ -94,9 +94,6 @@ func (s *Service) Project(ctx context.Context, userID, projectID uuid.UUID, need
 }
 
 func (s *Service) EnvRole(ctx context.Context, p *Project, userID uuid.UUID, slug string) (string, error) {
-	if p.Role == RoleAdmin {
-		return RoleAdmin, nil
-	}
 	role, found, err := s.repo.EnvOverride(ctx, p.OrgID, userID, slug)
 	if err != nil {
 		return "", err
