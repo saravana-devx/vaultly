@@ -85,6 +85,9 @@ func Decrypt(key, blob, aad []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(blob) < gcm.NonceSize() {
+		return nil, errors.New("ciphertext too short")
+	}
 	return gcm.Open(nil, blob[:gcm.NonceSize()], blob[gcm.NonceSize():], aad)
 }
 
