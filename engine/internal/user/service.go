@@ -70,6 +70,7 @@ func (s *Service) Register(ctx context.Context, req *RegisterRequest, ip string)
 func (s *Service) Login(ctx context.Context, req *LoginRequest, ip string) (*Session, error) {
 	rec, err := s.repo.ByEmailHash(ctx, s.pii.Index(req.Email))
 	if err != nil {
+		auth.CheckPassword(s.dummyHash, req.Password) // keep timing equal for unknown emails
 		return nil, ErrInvalidCredentials
 	}
 	if !auth.CheckPassword(rec.PasswordHash, req.Password) {
