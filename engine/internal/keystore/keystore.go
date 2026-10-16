@@ -87,7 +87,7 @@ func (c *cache) get(id uuid.UUID) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.m[id]
-	if !ok {
+	if !ok || time.Now().After(e.expires) {
 		delete(c.m, id)
 		return nil, false
 	}
