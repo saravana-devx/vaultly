@@ -1,0 +1,32 @@
+package routes
+
+import (
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"vaultly/internal/middleware"
+)
+
+func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
+	u.GET("/projects/:pid", h.Project.Get)
+	u.DELETE("/projects/:pid", h.Project.Delete)
+	u.POST("/projects/:pid/environments", h.Project.CreateEnv)
+	u.DELETE("/projects/:pid/environments/:eid", h.Project.DeleteEnv)
+	u.PATCH("/projects/:pid/environments/:eid", h.Project.UpdateEnv)
+
+	u.GET("/projects/:pid/secrets", h.Secret.List)
+	u.GET("/projects/:pid/secrets/search", h.Secret.Search)
+	u.PUT("/projects/:pid/secrets", h.Secret.Put)
+	u.POST("/projects/:pid/secrets/import", h.Secret.Import)
+	u.GET("/projects/:pid/secrets/export", h.Secret.Export)
+	u.GET("/projects/:pid/secrets/:sid", m.Limit("reveal", 60, time.Minute, middleware.ByUser), h.Secret.Get)
+	u.DELETE("/projects/:pid/secrets/:sid", h.Secret.Delete)
+	u.GET("/projects/:pid/secrets/:sid/versions", h.Secret.Versions)
+	u.POST("/projects/:pid/secrets/:sid/rollback", h.Secret.Rollback)
+	u.POST("/projects/:pid/secrets/:sid/rotate", h.Secret.Rotate)
+
+
+
+
+}
