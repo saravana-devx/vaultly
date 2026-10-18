@@ -29,5 +29,5 @@ func Join(path, key string) string {
 
 // Within reports whether path is prefix itself or sits below it ("/stripe2" is not within "/stripe").
 func Within(prefix, path string) bool {
-	return prefix == "/" || path == prefix || strings.HasPrefix(path, prefix)
+	return prefix == "/" || path == prefix || strings.HasPrefix(path, prefix+"/")
 }
