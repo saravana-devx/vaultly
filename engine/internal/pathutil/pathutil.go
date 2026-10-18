@@ -11,7 +11,7 @@ func Norm(p string) (string, bool) {
 		if seg == "" {
 			continue
 		}
-		if seg == "." || seg == ".." {
+		if seg == "." || seg == ".." || len(seg) > 64 {
 			return "", false
 		}
 		parts = append(parts, seg)
