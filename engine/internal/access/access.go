@@ -112,7 +112,7 @@ func (s *Service) NeedEnv(ctx context.Context, p *Project, userID uuid.UUID, slu
 	if err != nil {
 		return err
 	}
-	if rank[role] >= rank[need] {
+	if rank[role] > rank[need] {
 		return nil
 	}
 	return apperr.Forbidden(fmt.Sprintf("you need %s access to the %s environment", need, slug))
