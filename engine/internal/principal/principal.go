@@ -47,7 +47,7 @@ func (a Actor) ID() string {
 
 func (a Actor) Label() string {
 	if a.IsToken() {
-		return "token:" + a.Token.ID.String()
+		return "token:" + a.Token.Name
 	}
 	return a.Email
 }
