@@ -241,7 +241,7 @@ func (s *Service) Put(ctx context.Context, a principal.Actor, projectID uuid.UUI
 		}
 		req.Tags = &t
 	}
-	if err := s.need(ctx, sc, req.Env, access.RoleViewer); err != nil {
+	if err := s.need(ctx, sc, req.Env, access.RoleDeveloper); err != nil {
 		return nil, nil, err
 	}
 	envID, err := s.access.EnvID(ctx, projectID, req.Env)
