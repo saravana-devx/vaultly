@@ -26,6 +26,9 @@ func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
 	u.POST("/projects/:pid/secrets/:sid/rollback", h.Secret.Rollback)
 	u.POST("/projects/:pid/secrets/:sid/rotate", h.Secret.Rotate)
 
+	u.GET("/projects/:pid/tokens", h.Token.ListService)
+	u.POST("/projects/:pid/tokens", h.Token.CreateService)
+	u.DELETE("/projects/:pid/tokens/:tid", h.Token.RevokeService)
 
 
 

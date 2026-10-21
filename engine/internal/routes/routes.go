@@ -12,6 +12,7 @@ import (
 	"vaultly/internal/org"
 	"vaultly/internal/project"
 	"vaultly/internal/secret"
+	"vaultly/internal/token"
 	"vaultly/internal/user"
 )
 
@@ -21,6 +22,7 @@ type Handlers struct {
 	Member *member.Handler
 	Project     *project.Handler
 	Secret      *secret.Handler
+	Token       *token.Handler
 }
 
 func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
@@ -35,4 +37,5 @@ func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
 	registerWorkspace(users, h, m)
 	registerProject(users, h, m)
 
+	registerMachine(api, h, m)
 }
