@@ -8,7 +8,7 @@ import (
 
 func parseDotenv(content string) []Pair {
 	var out []Pair
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
