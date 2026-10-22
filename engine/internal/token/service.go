@@ -134,7 +134,7 @@ func (s *Service) AuthenticatePersonal(ctx context.Context, raw string) (princip
 		return principal.Actor{}, ErrInvalidToken
 	}
 	email, err := s.pii.Open("users.email", rec.EmailEnc)
-	if err != nil {
+	if err != nil || (rec.ExpiresAt != nil && rec.ExpiresAt.Before(time.Now())) {
 		return principal.Actor{}, ErrInvalidToken
 	}
 	go s.repo.TouchPersonal(context.Background(), rec.ID)
