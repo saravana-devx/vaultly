@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"vaultly/internal/audit"
 	"vaultly/internal/member"
 	"vaultly/internal/middleware"
 	"vaultly/internal/org"
@@ -23,6 +24,7 @@ type Handlers struct {
 	Project     *project.Handler
 	Secret      *secret.Handler
 	Token       *token.Handler
+	Audit       *audit.Handler
 }
 
 func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
