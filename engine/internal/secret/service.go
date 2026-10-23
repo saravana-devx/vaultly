@@ -500,7 +500,7 @@ func tokenPath(t *principal.ServiceToken, requested string) (string, error) {
 		requested = t.PathPrefix
 	}
 	path, ok := pathutil.Norm(requested)
-	if !ok {
+	if !ok || !pathutil.Within(t.PathPrefix, path) {
 		return "", apperr.Forbidden(fmt.Sprintf(MsgScopeFmt, t.PathPrefix))
 	}
 	return path, nil
