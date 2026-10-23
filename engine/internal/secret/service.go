@@ -468,6 +468,9 @@ func (s *Service) Fetch(ctx context.Context, a principal.Actor, requestedPath st
 
 func (s *Service) MachinePut(ctx context.Context, a principal.Actor, req *MachinePutRequest) (*MachineWriteResult, error) {
 	t := a.Token
+	if !t.CanWrite {
+		return nil, ErrReadOnlyToken
+	}
 	if !keyRe.MatchString(req.Key) || len(req.Value) > maxValueLen {
 		return nil, ErrInvalidKeyPath
 	}
