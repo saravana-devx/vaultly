@@ -9,10 +9,10 @@ const (
 	MsgEmailTaken         = "An account with this email already exists"
 	MsgInvalidEmail       = "Enter a valid email address"
 	MsgNameRequired       = "Name is required"
-	MsgInvalidCredentials = "Email or password is incorrect"
+	MsgInvalidCredentials = "Invalid email or password"
 	MsgNoSession          = "No session"
 	MsgSessionExpired     = "Session expired"
-	MsgUserNotFound       = "User not found"
+	MsgUserNotFound       = "No user with that email. Ask them to sign up first"
 
 	MsgMFARequired         = "Enter the code from your authenticator app"
 	MsgMFAStatus           = "Two-factor status fetched"
