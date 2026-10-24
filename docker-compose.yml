@@ -76,5 +76,12 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
 
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: vaultly-mailpit
+    ports: ["${MAIL_UI_PORT:-8025}:8025"]
+
+  # Key service: holds the key that wraps every project key (Transit engine).
+  # Data is persisted in the baodata volume. Losing that volume loses the key.
 volumes:
   pgdata:
