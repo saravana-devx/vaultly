@@ -98,5 +98,6 @@ func (r *resolver) lookup(env, path, key string, stack map[string]bool, depth in
 		return "", false
 	}
 	stack[id] = true
+	defer delete(stack, id)
 	return r.expand(string(plain), env, path, stack, depth+1), true
 }
