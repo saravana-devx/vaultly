@@ -62,7 +62,7 @@ func New(pool *pgxpool.Pool, brokers []string, topic string) *Service {
 		s.writer = &kafka.Writer{
 			Addr:                   kafka.TCP(brokers...),
 			Topic:                  topic,
-			Balancer:               &kafka.LeastBytes{},
+			Balancer:               &kafka.Hash{}, // same org -> same partition -> ordered
 			RequiredAcks:           kafka.RequireOne,
 			BatchTimeout:           10 * time.Millisecond,
 			AllowAutoTopicCreation: true,
