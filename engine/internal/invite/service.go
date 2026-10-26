@@ -21,7 +21,7 @@ import (
 	"vaultly/internal/user"
 )
 
-const ttl = 24 * time.Hour
+const ttl = 7 * 24 * time.Hour
 
 type InviteRepository interface {
 	IsMember(ctx context.Context, org uuid.UUID, emailHash []byte) (bool, error)
