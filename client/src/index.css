@@ -1,0 +1,276 @@
+/* Tailwind entry. Preflight is left out on purpose: the base rules below are the app's own
+   reset, so elements keep exactly the spacing and display they were designed with. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* light theme: <html data-theme="light">, set by public/theme-init.js and the theme toggle */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+/* devices without hover (touch) */
+@custom-variant touch (@media (hover: none));
+/* while a dialog is open (body.scroll-locked, see useScrollLock) */
+@custom-variant locked (&:where(body.scroll-locked *));
+
+/* Design tokens are CSS variables, so they can change per theme and per area of the app
+   (data-scope="app" for the signed-in app, data-scope="landing" for the marketing page). */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg2: var(--bg2);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-hover: var(--hover);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-btn: var(--btn);
+  --color-btn-hover: var(--btn-hover);
+  --color-btn-ink: var(--btn-ink);
+  --color-slate: var(--slate);
+  --color-deep: var(--deep);
+  --color-deeper: var(--deeper);
+  --color-chart: var(--chart);
+
+  --font-sans: var(--sans);
+  --font-app: var(--app-sans);
+  --font-mono: var(--mono);
+
+  --shadow-panel: var(--shadow);
+
+  --animate-spinner: spin 0.7s linear infinite;
+  --animate-fade: fade 0.12s;
+  --animate-rise: rise 0.16s ease;
+  --animate-toast-in: toast-in 0.18s ease;
+
+  --spacing-pad: var(--pad);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@layer base {
+  :root {
+    --bg: #07090d;
+    --bg2: #0c1016;
+    --surface: #101620;
+    --ink: #e6edf3;
+    --ink2: #b3bfcd;
+    --muted: #8493a6;
+    --line: #1c2431;
+    --line2: #2a3546;
+    --accent: #818cf8;
+    --accent-soft: rgba(99, 102, 241, 0.14);
+    --danger: #fb7185;
+    --danger-soft: rgba(244, 63, 94, 0.12);
+    --warn: #fbbf24;
+    --warn-soft: rgba(245, 158, 11, 0.12);
+    --info: #7cb1ff;
+    --info-soft: rgba(96, 165, 250, 0.13);
+    --btn: #6366f1;
+    --btn-hover: #818cf8;
+    --btn-ink: #0b0d1a;
+    --hover: rgba(255, 255, 255, 0.045);
+    --shadow:
+      0 1px 2px rgba(0, 0, 0, 0.4), 0 30px 80px -10px rgba(0, 0, 0, 0.65);
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --serif: var(--sans);
+    --mono:
+      "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+
+  /* marketing page */
+  [data-scope="landing"] {
+    --pad: clamp(20px, 5vw, 56px);
+  }
+
+  /* signed-in app: Geist type and a neutral graphite palette */
+  [data-scope="app"] {
+    --app-sans:
+      "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --bg: #09090b;
+    --bg2: #0e0e11;
+    --surface: #121215;
+    --ink: #ececee;
+    --ink2: #b3b3b9;
+    --muted: #85858d;
+    --line: #1f1f24;
+    --line2: #2c2c33;
+    --hover: rgba(255, 255, 255, 0.045);
+    --accent: #3ecf8e;
+    --accent-soft: rgba(62, 207, 142, 0.12);
+    --btn: #3ecf8e;
+    --btn-hover: #5fdba5;
+    --btn-ink: #04170e;
+  }
+
+  /* Light theme. Palette: Emptiness #FBFCFC · City Lights #E0E5E9 · Light Teal #B2C9C5 ·
+     Retro Lime #1BD488 · Wish Upon a Star #45828B, plus a deep slate for text and dark panels. */
+  :root[data-theme="light"],
+  :root[data-theme="light"] [data-scope="app"] {
+    --slate: #14232a;
+    --deep: #16282f;
+    --deeper: #0f1d22;
+    --bg: color-mix(in srgb, #e0e5e9 36%, #fbfcfc);
+    --bg2: #fbfcfc;
+    --surface: #fbfcfc;
+    --ink: var(--slate);
+    --ink2: #3b5058;
+    --muted: #5b747c;
+    --line: #e0e5e9;
+    --line2: #b2c9c5;
+    --hover: rgba(20, 35, 42, 0.05);
+    --accent: color-mix(in srgb, #45828b 78%, #14232a);
+    --accent-soft: rgba(27, 212, 136, 0.18);
+    --btn: #1bd488;
+    --btn-hover: color-mix(in srgb, #1bd488 82%, #14232a);
+    --btn-ink: #0d2018;
+    --danger: #b4233f;
+    --danger-soft: rgba(180, 35, 63, 0.1);
+    --warn: #8a5a00;
+    --warn-soft: rgba(138, 90, 0, 0.12);
+    --info: #45828b;
+    --info-soft: rgba(69, 130, 139, 0.14);
+    --shadow:
+      0 1px 2px rgba(20, 35, 42, 0.07), 0 24px 60px -18px rgba(20, 35, 42, 0.22);
+    --av-bg: 90%;
+    --av-fg: 26%;
+    color-scheme: light;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    scroll-behavior: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #2b313d transparent;
+  }
+  html:has([data-scope="landing"]) {
+    scroll-behavior: smooth;
+  }
+  :root[data-theme="light"] {
+    scrollbar-color: #b2c9c5 transparent;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14.5px/1.55 var(--sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    margin: 0;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  code {
+    font-family: var(--mono);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* phones: the page behind an open dialog must not scroll (the app column is not a fixed-height scroller there) */
+  @media (max-width: 960px) {
+    body.scroll-locked {
+      overflow: hidden;
+    }
+  }
+
+  /* thin scrollbars inside the app and dialogs */
+  [data-scope="app"],
+  [data-scope="app"] *,
+  [data-overlay],
+  [data-overlay] * {
+    scrollbar-width: thin;
+    scrollbar-color: #2b313d transparent;
+  }
+  [data-scope="app"] ::-webkit-scrollbar,
+  [data-overlay] ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  [data-scope="app"] ::-webkit-scrollbar-thumb,
+  [data-overlay] ::-webkit-scrollbar-thumb {
+    background: #2b313d;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  [data-scope="app"] ::-webkit-scrollbar-thumb:hover,
+  [data-overlay] ::-webkit-scrollbar-thumb:hover {
+    background: #3a4252;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+  }
+  [data-scope="app"] ::-webkit-scrollbar-track,
+  [data-overlay] ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  [data-theme="light"] [data-scope="app"],
+  [data-theme="light"] [data-scope="app"] *,
+  [data-theme="light"] [data-overlay],
+  [data-theme="light"] [data-overlay] * {
+    scrollbar-color: #b2c9c5 transparent;
+  }
+  [data-theme="light"] [data-scope="app"] ::-webkit-scrollbar-thumb,
+  [data-theme="light"] [data-overlay] ::-webkit-scrollbar-thumb {
+    background: #b2c9c5;
+    background-clip: padding-box;
+  }
+  [data-theme="light"] [data-scope="app"] ::-webkit-scrollbar-thumb:hover,
+  [data-theme="light"] [data-overlay] ::-webkit-scrollbar-thumb:hover {
+    background: #45828b;
+    background-clip: padding-box;
+  }
+}
