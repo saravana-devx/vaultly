@@ -3,6 +3,7 @@ package invite
 import (
 	"context"
 	"fmt"
+	"html"
 	"log"
 	"net/mail"
 	"strings"
@@ -90,7 +91,9 @@ func (s *Service) Create(ctx context.Context, a principal.Actor, org uuid.UUID, 
 
 func (s *Service) sendEmail(to, orgName, inviter, role, link string) {
 	text := fmt.Sprintf("%s invited you to join %s on Vaultly as %s.\n\nAccept the invitation: %s\n\nThis link expires in 7 days.", inviter, orgName, role, link)
-	if err := s.mail.Send(to, "You're invited to "+orgName+" on Vaultly", text, ""); err != nil {
+	body := fmt.Sprintf(`<p><b>%s</b> invited you to join <b>%s</b> on Vaultly as <b>%s</b>.</p><p><a href="%s">Accept the invitation</a></p><p>This link expires in 7 days.</p>`,
+		inviter, html.EscapeString(orgName), html.EscapeString(role), html.EscapeString(link))
+	if err := s.mail.Send(to, "You're invited to "+orgName+" on Vaultly", text, body); err != nil {
 		log.Printf("invite email failed: %v", err)
 	}
 }
