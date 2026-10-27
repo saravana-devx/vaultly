@@ -4,6 +4,6 @@ import { QueryClient } from "@tanstack/react-query";
 // and data is refetched when a mutation invalidates it rather than on every window focus.
 export const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 3, refetchOnWindowFocus: true, staleTime: 30_000 },
+    queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 },
   },
 });
