@@ -26,7 +26,7 @@ func New(host, port, user, pass, from string) Sender {
 }
 
 func (s *SMTP) Send(to, subject, text, html string) error {
-	if strings.ContainsAny(to, "\r\n") {
+	if strings.ContainsAny(to+subject+s.from, "\r\n") {
 		return fmt.Errorf("invalid header value")
 	}
 	const boundary = "vaultly-alt-boundary"
