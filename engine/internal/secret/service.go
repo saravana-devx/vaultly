@@ -446,6 +446,7 @@ func (s *Service) Export(ctx context.Context, a principal.Actor, projectID uuid.
 	if err != nil {
 		return nil, err
 	}
+	s.audit.Record(ctx, a, sc.p.OrgID, &projectID, "secret.export", path, map[string]any{"env": q.Env, "count": len(pairs)})
 	return pairs, nil
 }
 
