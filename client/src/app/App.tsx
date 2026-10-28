@@ -1,0 +1,108 @@
+import type { ReactElement } from "react";
+import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "@/features/auth";
+import { Landing } from "@/features/landing";
+import { Login, Register } from "@/features/auth";
+import { Shell } from "@/components/layout";
+import { Dashboard } from "@/features/dashboard";
+import { Projects, Project } from "@/features/projects";
+import { Members, Invite } from "@/features/members";
+import { Audit } from "@/features/audit";
+import { Settings } from "@/features/settings";
+import { Docs } from "@/features/docs";
+import { ConfirmHost, Toaster } from "@/components/ui";
+import { spinner, splash } from "@/components/ui";
+
+function Private({ children }: { children: ReactElement }) {
+  const { user, loading } = useAuth();
+  if (loading)
+    return (
+      <div className={splash}>
+        <div className={spinner} />
+      </div>
+    );
+  return user ? children : <Navigate to="/login" replace />;
+}
+
+function Public({ children }: { children: ReactElement }) {
+  const { user, loading } = useAuth();
+  const [params] = useSearchParams();
+  if (loading)
+    return (
+      <div className={splash}>
+        <div className={spinner} />
+      </div>
+    );
+  const next = params.get("next");
+  return user ? (
+    <Navigate
+      to={
+        next && next.startsWith("/")
+          ? next
+          : "/dashboard"
+      }
+      replace
+    />
+  ) : (
+    children
+  );
+}
+
+export default function App() {
+  const { user, loading } = useAuth();
+  return (
+    <>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            loading ? (
+              <div className={splash}>
+                <div className={spinner} />
+              </div>
+            ) : (
+              <Landing signedIn={!!user} />
+            )
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <Public>
+              <Login />
+            </Public>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <Public>
+              <Register />
+            </Public>
+          }
+        />
+        <Route path="/invites/:token" element={<Invite />} />
+        <Route path="/docs" element={<Docs />} />
+        <Route path="/docs/:slug" element={<Docs />} />
+        <Route
+          path="/dashboard"
+          element={
+            <Private>
+              <Shell />
+            </Private>
+          }
+        >
+          <Route index element={<Dashboard />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/:pid" element={<Project />} />
+          <Route path="members" element={<Members />} />
+          <Route path="audit" element={<Audit />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <Toaster />
+      <ConfirmHost />
+    </>
+  );
+}
