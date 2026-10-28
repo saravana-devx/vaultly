@@ -15,7 +15,7 @@ const strength = (p: string) =>
           Number(p.length >= 12) +
           Number(/[A-Z]/.test(p) && /[a-z]/.test(p)) +
           Number(/\d/.test(p) && /[^A-Za-z0-9]/.test(p)),
-      );
+      ) || 1;
 
 const labels = ["", "Weak", "Okay", "Good", "Strong"];
 
