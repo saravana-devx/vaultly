@@ -91,6 +91,7 @@ func New(d Deps) *App {
 
 	mw := middleware.New(sessions, tokens, newLimiter(cfg, d.Redis), cfg.CORSOrigins)
 	r := gin.New()
+	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 	routes.Register(r, h, mw)
 
 	jan := janitor.New(20*time.Second,
