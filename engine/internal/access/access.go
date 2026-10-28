@@ -76,7 +76,7 @@ func (s *Service) Org(ctx context.Context, userID, orgID uuid.UUID, need string)
 		return "", err
 	}
 	if rank[role] < rank[need] {
-		return "", apperr.Forbidden("requires " + need + " role")
+		return "", forbidden(need)
 	}
 	return role, nil
 }
@@ -87,7 +87,7 @@ func (s *Service) Project(ctx context.Context, userID, projectID uuid.UUID, need
 		return nil, err
 	}
 	if rank[p.Role] < rank[need] {
-		return nil, apperr.Forbidden("requires " + need + " role")
+		return nil, forbidden(need)
 	}
 	p.Name = s.namer.OpenName("projects.name", p.Name)
 	return p, nil
