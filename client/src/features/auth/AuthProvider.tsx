@@ -92,6 +92,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
     register: async (b: RegisterInput) => start(await authApi.register(b)),
     logout: async () => {
       await authApi.logout();
+      queryClient.clear(); // the next account must not see this one's cached data
       setUser(null);
       setOrgs([]);
     },
