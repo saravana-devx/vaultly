@@ -37,7 +37,7 @@ function Public({ children }: { children: ReactElement }) {
   return user ? (
     <Navigate
       to={
-        next && next.startsWith("/")
+        next && next.startsWith("/") && !next.startsWith("//")
           ? next
           : "/dashboard"
       }
