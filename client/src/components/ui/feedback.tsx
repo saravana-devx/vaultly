@@ -49,7 +49,7 @@ let nextId = 1;
 const LIFETIME: Record<string, number> = {
   success: 3500,
   info: 4500,
-  error: 3500,
+  error: 7000,
 };
 
 export function Toaster() {
