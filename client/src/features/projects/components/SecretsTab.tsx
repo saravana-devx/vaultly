@@ -104,6 +104,7 @@ export function Secrets({
       )
     ) {
       await deleteSecret(pid, s.id);
+      load();
     }
   };
   const rotate = async (s: Secret) => {
