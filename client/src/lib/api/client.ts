@@ -22,7 +22,6 @@ export const setToken = (t: string | null) => {
 // stay raw text so JSON/non-JSON handling is ours, and cookies are sent same-origin only.
 const http = axios.create({
   baseURL: "/api",
-  withCredentials: true,
   validateStatus: () => true,
   responseType: "text",
   transformResponse: (d) => d,
