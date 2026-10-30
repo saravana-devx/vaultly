@@ -111,7 +111,7 @@ export default function Shell() {
   const sideProjects =
     !current || top.includes(current)
       ? top
-      : [...top, current];
+      : [...top.slice(0, SIDE_LIMIT - 1), current];
   const c = collapsed;
   const link = ({ isActive }: { isActive: boolean }) =>
     cn(navBase, isActive ? navActive : navIdle, c && navCollapsed);
