@@ -81,7 +81,7 @@ export default function App() {
             </Public>
           }
         />
-        <Route path="/invites/:token" element={<Invite />} />
+        <Route path="/invite/:token" element={<Invite />} />
         <Route path="/docs" element={<Docs />} />
         <Route path="/docs/:slug" element={<Docs />} />
         <Route
