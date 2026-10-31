@@ -13,4 +13,4 @@ export function useProjects(orgId?: string) {
 
 // Reload the project list everywhere (after a project is created, deleted or restored).
 export const refreshProjects = () =>
-  queryClient.invalidateQueries({ queryKey: ["project"] });
+  queryClient.invalidateQueries({ queryKey: ["projects"] });
