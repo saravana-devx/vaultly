@@ -33,7 +33,11 @@ func (s *SMTP) Send(to, subject, text, html string) error {
 	msg := fmt.Sprintf("From: Vaultly <%s>\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%s\r\n\r\n"+
 		"--%s\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n--%s\r\nContent-Type: text/html; charset=utf-8\r\n\r\n%s\r\n--%s--\r\n",
 		s.from, to, subject, time.Now().Format(time.RFC1123Z), boundary, boundary, text, boundary, html, boundary)
-	return smtp.SendMail(s.addr, nil, s.from, []string{to}, []byte(msg))
+	var auth smtp.Auth
+	if s.user != "" {
+		auth = smtp.PlainAuth("", s.user, s.pass, s.addr)
+	}
+	return smtp.SendMail(s.addr, auth, s.from, []string{to}, []byte(msg))
 }
 
 // TODO: remove the log sender once every environment has SMTP.
