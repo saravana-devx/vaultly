@@ -47,6 +47,10 @@ func (r *Reader) List(ctx context.Context, a principal.Actor, org uuid.UUID, q L
 		args = append(args, *q.ProjectID)
 		sql += fmt.Sprintf(` AND a.project_id = $%d`, len(args))
 	}
+	if q.Kind != "" {
+		args = append(args, q.Kind+".%")
+		sql += fmt.Sprintf(` AND a.action LIKE $%d`, len(args))
+	}
 	args = append(args, q.Limit+1)
 	sql += fmt.Sprintf(` ORDER BY a.created_at DESC, a.id DESC LIMIT $%d`, len(args))
 	rows, err := r.db.Query(ctx, sql, args...)
@@ -89,7 +93,7 @@ func (r *Reader) List(ctx context.Context, a principal.Actor, org uuid.UUID, q L
 const cursorSep = "~"
 
 // kindPattern keeps the ?kind= filter to plain action prefixes (letters and underscores only).
-var kindPattern = regexp.MustCompile(`^[a-z_]{1,32}$`)
+var kindPattern = regexp.MustCompile(`^[a-z]{1,32}$`)
 
 type Handler struct{ reader *Reader }
 
@@ -110,6 +114,9 @@ func (h *Handler) List(c *gin.Context) {
 	}
 	if id, err := uuid.Parse(c.Query("project_id")); err == nil {
 		q.ProjectID = &id
+	}
+	if k := c.Query("kind"); kindPattern.MatchString(k) {
+		q.Kind = k
 	}
 	ctx, cancel := httpx.Timeout(c, httpx.DefaultTimeout)
 	defer cancel()
