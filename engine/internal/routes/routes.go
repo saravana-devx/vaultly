@@ -33,7 +33,7 @@ func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
 	r.Use(gin.Recovery(), gin.Logger(), m.CORS(), m.SecurityHeaders())
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 
-	api := r.Group("/api", m.Limit("ip", 120, time.Minute, middleware.ByIP))
+	api := r.Group("/api", m.Limit("ip", 600, time.Minute, middleware.ByIP))
 	registerAuth(api, h, m)
 
 	users := api.Group("", m.UserAuth(), m.Limit("user", 600, time.Minute, middleware.ByUser))
