@@ -83,5 +83,31 @@ services:
 
   # Key service: holds the key that wraps every project key (Transit engine).
   # Data is persisted in the baodata volume. Losing that volume loses the key.
+  engine:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile.server
+    container_name: vaultly-engine
+    environment: *engine-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      ratelimiter: { condition: service_healthy }
+      kafka: { condition: service_started }
+      mailpit: { condition: service_started }
+      openbao-bootstrap: { condition: service_started }
+    volumes:
+      - baotoken:/token:ro
+    ports: ["${API_PORT:-8080}:8080"]
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.web
+    container_name: vaultly-client
+    depends_on:
+      engine: { condition: service_healthy }
+    ports: ["${APP_PORT:-3000}:80"]
+
 volumes:
   pgdata:
