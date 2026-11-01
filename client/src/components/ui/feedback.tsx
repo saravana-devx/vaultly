@@ -76,7 +76,7 @@ export function Toaster() {
       const id = nextId++;
       setItems((list) =>
         [
-          ...list,
+          ...list.filter((t) => t.message !== message || t.type !== type),
           { id, type, message },
         ].slice(-4),
       );
