@@ -43,7 +43,7 @@ export function SecretsToolbar({
           <span key={i}>
             <button
               className={crumbBtn}
-              onClick={() => setPath("/" + parts.slice(0, i).join("/"))}
+              onClick={() => setPath("/" + parts.slice(0, i + 1).join("/"))}
             >
               {p}
             </button>
