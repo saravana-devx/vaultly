@@ -35,7 +35,8 @@ func (s *SMTP) Send(to, subject, text, html string) error {
 		s.from, to, subject, time.Now().Format(time.RFC1123Z), boundary, boundary, text, boundary, html, boundary)
 	var auth smtp.Auth
 	if s.user != "" {
-		auth = smtp.PlainAuth("", s.user, s.pass, s.addr)
+		host := strings.Split(s.addr, ":")[0]
+		auth = smtp.PlainAuth("", s.user, s.pass, host)
 	}
 	return smtp.SendMail(s.addr, auth, s.from, []string{to}, []byte(msg))
 }
