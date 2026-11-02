@@ -19,9 +19,9 @@ import (
 )
 
 type Handlers struct {
-	User *user.Handler
-	Org *org.Handler
-	Member *member.Handler
+	User        *user.Handler
+	Org         *org.Handler
+	Member      *member.Handler
 	Invite      *invite.Handler
 	Project     *project.Handler
 	Secret      *secret.Handler
