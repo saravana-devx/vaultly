@@ -88,7 +88,7 @@ export function Toaster() {
 
   return (
     <div
-      className="pointer-events-none fixed right-5 bottom-0 z-[90] grid w-[min(380px,calc(100vw-32px))] gap-[10px]"
+      className="pointer-events-none fixed right-5 bottom-5 z-[90] grid w-[min(380px,calc(100vw-32px))] gap-[10px]"
       role="region"
       aria-label="Notifications"
     >
