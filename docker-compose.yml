@@ -83,6 +83,36 @@ services:
 
   # Key service: holds the key that wraps every project key (Transit engine).
   # Data is persisted in the baodata volume. Losing that volume loses the key.
+  openbao:
+    image: openbao/openbao:2.7.3
+    container_name: vaultly-openbao
+    command: server
+    cap_add: [IPC_LOCK]
+    environment:
+      BAO_LOCAL_CONFIG: |
+        {
+          "ui": true,
+          "disable_mlock": true,
+          "api_addr": "http://openbao:8200",
+          "cluster_addr": "http://openbao:8201",
+          "storage": { "raft": { "path": "/openbao/file", "node_id": "vaultly-1" } },
+          "listener": { "tcp": { "address": "0.0.0.0:8200", "tls_disable": true } }
+        }
+    volumes: [baodata:/openbao/file]
+    ports: ["${BAO_PORT:-8200}:8200"]
+
+  openbao-bootstrap:
+    image: openbao/openbao:2.7.3
+    container_name: vaultly-openbao-bootstrap
+    user: "0"
+    entrypoint: ["/bin/sh", "/bootstrap.sh"]
+    depends_on: [openbao]
+    restart: unless-stopped
+    volumes:
+      - ./openbao/bootstrap.sh:/bootstrap.sh:ro
+      - baoboot:/boot
+      - baotoken:/token
+
   engine:
     build:
       context: ./engine
@@ -111,3 +141,6 @@ services:
 
 volumes:
   pgdata:
+  baodata:
+  baoboot:
+  baotoken:
