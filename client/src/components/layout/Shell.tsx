@@ -33,7 +33,7 @@ export const APP_SCOPE =
 
 // sidebar links: all share navBase; the active one is static (hover changes nothing on it)
 const navBase =
-  "flex h-[26px] items-center gap-[10px] rounded-[6px] px-[10px] text-[13.5px] font-[450] text-ink2 [&>svg]:text-muted light:[&>svg]:text-[#5b747c]";
+  "flex h-[30px] items-center gap-[10px] rounded-[6px] px-[10px] text-[13.5px] font-[450] text-ink2 [&>svg]:text-muted light:[&>svg]:text-[#5b747c]";
 const navIdle = "hover:bg-hover hover:text-ink light:hover:[&>svg]:text-slate";
 const navActive =
   "bg-hover text-ink [&>svg]:text-accent light:bg-[#fbfcfc] light:text-slate light:[box-shadow:0_1px_2px_rgba(20,35,42,0.08),0_0_0_1px_#e0e5e9] light:[&>svg]:text-[#1a9d68]";
