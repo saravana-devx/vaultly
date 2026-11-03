@@ -155,7 +155,7 @@ func (s *Service) Accept(ctx context.Context, a principal.Actor, token string) (
 	if inv.Accepted != nil || inv.ExpiresAt.Before(time.Now()) {
 		return nil, ErrInviteUsed
 	}
-	if a.Email != email {
+	if !strings.EqualFold(a.Email, email) {
 		return nil, apperr.Forbidden(fmt.Sprintf(MsgWrongAccountFmt, maskEmail(email)))
 	}
 	if err := s.repo.Accept(ctx, inv, a.UserID); err != nil {
