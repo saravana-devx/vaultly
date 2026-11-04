@@ -1,5 +1,5 @@
 // Package httpx gives every handler the same JSON envelope:
-// {"success": bool, "message": string, "data": any}. "data" is ommitted when empty.
+// {"success": bool, "message": string, "data": any}. "data" is omitted when empty.
 package httpx
 
 import "github.com/gin-gonic/gin"
