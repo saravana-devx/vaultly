@@ -43,7 +43,7 @@ export function Tokens({ project }: { project: Project }) {
       env: project.environments[0]?.slug,
       path: "/",
       can_write: false,
-      expire_days: 0,
+      expire_days: 90,
       ips: "",
     },
   });
