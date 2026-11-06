@@ -98,7 +98,7 @@ export default function CommandPalette({
         label: "Members",
         desc: "People and their access",
         icon: "users",
-        run: go("/dashboard/member"),
+        run: go("/dashboard/members"),
       },
       ...(admin
         ? [
