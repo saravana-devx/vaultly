@@ -92,7 +92,7 @@ func rewrapAll(ctx context.Context, pool *pgxpool.Pool, kp crypto.KeyProvider) e
 		if err != nil {
 			return fmt.Errorf("project %s: %w", x.id, err)
 		}
-		tag, err := pool.Exec(ctx, `UPDATE projects SET encrypted_dek=$2 WHERE id=$1`, x.id, nw)
+		tag, err := pool.Exec(ctx, `UPDATE projects SET encrypted_dek=$2 WHERE id=$1 AND encrypted_dek=$3`, x.id, nw, x.w)
 		if err != nil {
 			return err
 		}
