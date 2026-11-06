@@ -114,7 +114,7 @@ func newLimiter(cfg *config.Config, rdb *redis.Client) ratelimit.Limiter {
 // Run starts the housekeeping jobs and serves HTTP until ctx is cancelled.
 func (a *App) Run(ctx context.Context, logf func(string, ...any)) error {
 	go a.janitor.Run(ctx)
-	srv := &http.Server{Addr: ":" + a.port, Handler: a.router}
+	srv := &http.Server{Addr: ":" + a.port, Handler: a.router, ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() {
 		logf("vaultly api listening on :%s", a.port)
