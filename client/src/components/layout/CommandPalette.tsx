@@ -327,7 +327,7 @@ export default function CommandPalette({
               <div key={it.id + (it.group || "")}>
                 {head}
                 <button
-                  className="group relative flex w-full cursor-pointer items-center gap-[14px] rounded-[12px] border-0 bg-transparent px-3 py-[9px] text-left text-ink data-[active=true]:bg-hovr data-[active=true]:before:absolute data-[active=true]:before:top-[10px] data-[active=true]:before:bottom-[10px] data-[active=true]:before:left-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-[3px] data-[active=true]:before:bg-[#1bd488] data-[active=true]:before:content-['']"
+                  className="group relative flex w-full cursor-pointer items-center gap-[14px] rounded-[12px] border-0 bg-transparent px-3 py-[9px] text-left text-ink data-[active=true]:bg-hover data-[active=true]:before:absolute data-[active=true]:before:top-[10px] data-[active=true]:before:bottom-[10px] data-[active=true]:before:left-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-[3px] data-[active=true]:before:bg-[#1bd488] data-[active=true]:before:content-['']"
                   data-active={i === idx}
                   onMouseEnter={() => setIdx(i)}
                   onClick={() => choose(it)}
