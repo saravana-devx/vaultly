@@ -59,6 +59,7 @@ export function SecretModal({
       path: f.path,
       tags: f.tags
         .split(",")
+        .map((t) => t.trim())
         .filter(Boolean),
     };
     if (f.expires)
