@@ -68,7 +68,7 @@ func Load() (*Config, error) {
 	if o := get("CORS_ORIGINS", "http://localhost:5173,http://localhost:3000"); o != "" {
 		c.CORSOrigins = strings.Split(o, ",")
 	}
-	ttl, err := strconv.Atoi(get("KEY_CACHE_TTL_SECONDS", "300"))
+	ttl, err := strconv.Atoi(get("KEY_CACHE_TTL_SECONDS", "60"))
 	if err != nil || ttl < 0 {
 		return nil, fmt.Errorf("KEY_CACHE_TTL_SECONDS must be a non-negative integer")
 	}
