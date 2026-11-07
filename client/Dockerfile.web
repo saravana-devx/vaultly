@@ -7,9 +7,9 @@ ARG NGINX_VERSION=1.27
 FROM node:${NODE_VERSION}-alpine AS build
 WORKDIR /app
 
-# Install dependencies; cached until package.json changes.
-COPY package.json ./
-RUN --mount=type=cache,target=/root/.npm npm install
+# Install from the lockfile so builds are reproducible; cached until package files change.
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY . .
 RUN npm run build
