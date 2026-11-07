@@ -29,7 +29,7 @@ type Transit struct {
 
 func NewTransit(addr, mount, key string, token func() (string, error), client *http.Client) *Transit {
 	if client == nil {
-		client = &http.Client{Timeout: 2 * time.Second}
+		client = &http.Client{Timeout: 10 * time.Second}
 	}
 	return &Transit{addr: strings.TrimRight(addr, "/"), mount: strings.Trim(mount, "/"), key: key, token: token, client: client}
 }
