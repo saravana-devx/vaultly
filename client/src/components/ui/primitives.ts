@@ -256,7 +256,7 @@ export const tableCell = ({
   cn(
     "border-b border-line py-[10px] align-middle",
     context === "app"
-      ? "h-14 px-4 last:text-right"
+      ? "h-11 px-4 last:text-right"
       : "px-3 first:pl-0 last:pr-0",
     hover &&
       (context === "app"
