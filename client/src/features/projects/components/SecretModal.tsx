@@ -63,7 +63,7 @@ export function SecretModal({
         .filter(Boolean),
     };
     if (f.expires)
-      body.expires_at = new Date(`${f.expires}T00:00:00`).toISOString();
+      body.expires_at = new Date(`${f.expires}T23:59:59`).toISOString();
     else if (initial.expires_at) body.clear_expiry = true;
     try {
       await saveSecret(pid, body);
