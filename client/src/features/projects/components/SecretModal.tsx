@@ -17,6 +17,9 @@ import {
 } from "@/components/ui";
 import { alert, alertWarn } from "./styles";
 
+const toDateInput = (iso: string) =>
+  iso ? new Date(iso).toISOString().slice(0, 10) : "";
+
 export function SecretModal({
   pid,
   env,
@@ -43,9 +46,7 @@ export function SecretModal({
       comment: initial.comment || "",
       path: initial.path || path,
       tags: (initial.tags || []).join(", "),
-      expires: initial.expires_at
-        ? new Date(initial.expires_at).toISOString().slice(0, 10)
-        : "",
+      expires: toDateInput(initial.expires_at ?? ""),
     },
   });
   const expires = watch("expires");
