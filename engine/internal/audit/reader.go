@@ -93,7 +93,7 @@ func (r *Reader) List(ctx context.Context, a principal.Actor, org uuid.UUID, q L
 const cursorSep = "~"
 
 // kindPattern keeps the ?kind= filter to plain action prefixes (letters and underscores only).
-var kindPattern = regexp.MustCompile(`^[a-z]{1,32}$`)
+var kindPattern = regexp.MustCompile(`^[a-z_]{1,32}$`)
 
 type Handler struct{ reader *Reader }
 
