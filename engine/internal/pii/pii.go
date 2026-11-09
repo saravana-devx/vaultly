@@ -55,7 +55,7 @@ func (b *Box) Open(field, s string) (string, error) {
 // Index is the blind index of an email-like value (case and surrounding spaces ignored).
 func (b *Box) Index(s string) []byte {
 	m := hmac.New(sha256.New, b.idx)
-	m.Write([]byte(strings.TrimSpace(s)))
+	m.Write([]byte(strings.ToLower(strings.TrimSpace(s))))
 	return m.Sum(nil)
 }
 
