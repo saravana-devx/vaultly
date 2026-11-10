@@ -30,6 +30,12 @@ func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
 	u.POST("/projects/:pid/tokens", h.Token.CreateService)
 	u.DELETE("/projects/:pid/tokens/:tid", h.Token.RevokeService)
 
+	u.GET("/projects/:pid/webhooks", h.Webhook.List)
+	u.POST("/projects/:pid/webhooks", h.Webhook.Create)
+	u.PATCH("/projects/:pid/webhooks/:wid", h.Webhook.Update)
+	u.DELETE("/projects/:pid/webhooks/:wid", h.Webhook.Delete)
+	u.POST("/projects/:pid/webhooks/:wid/test", m.Limit("webhook-test", 20, time.Minute, middleware.ByUser), h.Webhook.Test)
+	u.GET("/projects/:pid/webhooks/:wid/deliveries", h.Webhook.Deliveries)
 
 
 }

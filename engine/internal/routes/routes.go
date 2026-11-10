@@ -16,6 +16,7 @@ import (
 	"vaultly/internal/secret"
 	"vaultly/internal/token"
 	"vaultly/internal/user"
+	"vaultly/internal/webhook"
 )
 
 type Handlers struct {
@@ -26,6 +27,7 @@ type Handlers struct {
 	Project     *project.Handler
 	Secret      *secret.Handler
 	Token       *token.Handler
+	Webhook     *webhook.Handler
 	Audit       *audit.Handler
 }
 
