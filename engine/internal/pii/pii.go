@@ -134,7 +134,7 @@ func (b *Box) OpenName(field, s string) string {
 // reveals only "these two values are equal"; the field name keeps different columns apart.
 func (b *Box) Hash(field, s string) []byte {
 	m := hmac.New(sha256.New, b.idx)
-	m.Write([]byte(s))
+	m.Write([]byte(field + "\x00" + s))
 	return m.Sum(nil)
 }
 
