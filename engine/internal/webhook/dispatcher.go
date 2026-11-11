@@ -74,6 +74,7 @@ func NewClient(allowPrivate bool) *http.Client {
 
 func Sign(secret, timestamp string, body []byte) string {
 	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(timestamp + "."))
 	m.Write(body)
 	return "v1=" + hex.EncodeToString(m.Sum(nil))
 }
