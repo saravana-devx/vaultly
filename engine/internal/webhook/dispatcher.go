@@ -40,7 +40,7 @@ type Dispatcher struct {
 }
 
 func NewDispatcher(store Store, keys *keystore.Service, allowPrivate bool) *Dispatcher {
-	return &Dispatcher{store: store, keys: keys, client: NewClient(allowPrivate), delays: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}}
+	return &Dispatcher{store: store, keys: keys, client: NewClient(allowPrivate), delays: []time.Duration{time.Second, 5 * time.Second}}
 }
 
 var errBlocked = errors.New("destination address is not allowed")
@@ -67,7 +67,7 @@ func NewClient(allowPrivate bool) *http.Client {
 		}
 	}
 	return &http.Client{
-		Timeout:       30 * time.Second,
+		Timeout:       10 * time.Second,
 		Transport:     &http.Transport{DialContext: d.DialContext, MaxIdleConns: 10, IdleConnTimeout: 30 * time.Second},
 	}
 }
