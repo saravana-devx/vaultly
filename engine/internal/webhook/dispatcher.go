@@ -46,7 +46,7 @@ func NewDispatcher(store Store, keys *keystore.Service, allowPrivate bool) *Disp
 var errBlocked = errors.New("destination address is not allowed")
 
 func BlockedIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }
 
 // NewClient returns an HTTP client that refuses redirects and, unless
