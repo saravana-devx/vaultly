@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"vaultly/internal/audit"
+	"vaultly/internal/integration"
 	"vaultly/internal/invite"
 	"vaultly/internal/member"
 	"vaultly/internal/middleware"
@@ -28,6 +29,7 @@ type Handlers struct {
 	Secret      *secret.Handler
 	Token       *token.Handler
 	Webhook     *webhook.Handler
+	Integration *integration.Handler
 	Audit       *audit.Handler
 }
 
