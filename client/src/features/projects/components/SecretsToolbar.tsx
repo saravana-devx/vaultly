@@ -63,7 +63,7 @@ export function SecretsToolbar({
       <button className={button()} onClick={onExport}>
         <Icon name="download" size={15} /> Export
       </button>
-      {canWrite && (
+      {canWrite && !gated && (
         <button className={button()} onClick={onImport}>
           <Icon name="upload" size={15} /> Import
         </button>
