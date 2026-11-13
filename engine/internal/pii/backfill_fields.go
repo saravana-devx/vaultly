@@ -71,7 +71,7 @@ func (b *Box) backfillSecrets(ctx context.Context, pool *pgxpool.Pool, counts ma
 			}
 			if _, err := pool.Exec(ctx, `UPDATE secrets SET path=$2, key=$3, comment=$4, tags=$5, path_hash=$6, lookup_hash=$7 WHERE id::text=$1`,
 				x.a, b.SealName("secrets.path", x.b), b.SealName("secrets.key", x.c), b.SealName("secrets.comment", x.d), b.SealName("secrets.tags", tags),
-				b.Hash("secrets.path", x.b), b.Hash("secrets.lookup", x.c)); err != nil {
+				b.Hash("secrets.path", x.b), b.Hash("secrets.lookup", x.b+"\x00"+x.c)); err != nil {
 				return fmt.Errorf("secrets: %w", err)
 			}
 			counts["secrets"]++
