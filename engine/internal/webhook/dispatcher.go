@@ -69,6 +69,7 @@ func NewClient(allowPrivate bool) *http.Client {
 	return &http.Client{
 		Timeout:       10 * time.Second,
 		Transport:     &http.Transport{DialContext: d.DialContext, MaxIdleConns: 10, IdleConnTimeout: 30 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
