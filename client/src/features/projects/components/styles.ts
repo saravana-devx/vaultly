@@ -1,6 +1,6 @@
 import { cn } from "@/components/ui";
 
-export const AUTO_HIDE_MS = 60000;
+export const AUTO_HIDE_MS = 15000;
 
 // `.alert` / `.alert.warn` (not in primitives yet)
 export const alert =
