@@ -58,7 +58,7 @@ func (s *Service) List(ctx context.Context, a principal.Actor, org uuid.UUID) ([
 		projects[i].Name = s.pii.OpenName("projects.name", projects[i].Name)
 		ids[i] = projects[i].ID
 	}
-	sort.Slice(projects, func(a, b int) bool { return projects[a].Name < projects[b].Name })
+	sort.Slice(projects, func(a, b int) bool { return strings.ToLower(projects[a].Name) < strings.ToLower(projects[b].Name) })
 	envs, err := s.repo.EnvsFor(ctx, ids)
 	if err != nil {
 		return nil, err
