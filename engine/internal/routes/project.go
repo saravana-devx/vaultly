@@ -43,4 +43,10 @@ func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
 	u.DELETE("/projects/:pid/integrations/:iid", h.Integration.Delete)
 	u.POST("/projects/:pid/integrations/:iid/sync", m.Limit("sync", 20, time.Minute, middleware.ByUser), h.Integration.Sync)
 
+	u.GET("/projects/:pid/dynamic", h.Dynamic.List)
+	u.POST("/projects/:pid/dynamic", h.Dynamic.Create)
+	u.DELETE("/projects/:pid/dynamic/:did", h.Dynamic.Delete)
+	u.POST("/projects/:pid/dynamic/:did/lease", m.Limit("lease", 30, time.Minute, middleware.ByUser), h.Dynamic.Lease)
+	u.GET("/projects/:pid/dynamic/:did/leases", h.Dynamic.Leases)
+	u.DELETE("/projects/:pid/dynamic/:did/leases/:lid", h.Dynamic.Revoke)
 }
