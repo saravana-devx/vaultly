@@ -151,7 +151,7 @@ func (d *Dispatcher) post(ctx context.Context, h Hook, ev audit.Event, body []by
 
 // Handle is an audit subscriber: it fans an event out to the project's matching hooks.
 func (d *Dispatcher) Handle(ev audit.Event) {
-	if ev.ProjectID == nil || strings.HasPrefix(ev.Action, "webhook.delivery") {
+	if ev.ProjectID == nil || strings.HasPrefix(ev.Action, "webhook.") {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
