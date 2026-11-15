@@ -8,6 +8,6 @@ const (
 	MsgSynced   = "Secrets pushed to the provider"
 	MsgNotFound = "Integration not found"
 
-	MsgUnknownProvider = "Provider must be github or vercel"
+	MsgUnknownProvider = "Provider must be github, vercel or railway"
 	MsgInvalidEnvPath  = "Invalid environment or path"
 )
