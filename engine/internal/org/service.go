@@ -141,4 +141,4 @@ func secretReason(s ExpiryRow) string {
 	return "Secret expired"
 }
 
-func days(t time.Time) string { return strconv.Itoa(int(time.Until(t).Hours() / 24)) }
+func days(t time.Time) string { return strconv.Itoa(int(time.Until(t).Hours()/24) + 1) }
