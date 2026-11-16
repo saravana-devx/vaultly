@@ -58,6 +58,35 @@ services:
 
   # Distributed-rate-limiter, built from its own source and used by the engine for every
   # rate-limit decision. Internal only: its admin API has no auth, so never publish its port.
+  ratelimiter-db:
+    image: postgres:16-alpine
+    container_name: vaultly-ratelimiter-db
+    environment:
+      POSTGRES_USER: ${RATELIMITER_DB_USER:-ratelimiter}
+      POSTGRES_PASSWORD: ${RATELIMITER_DB_PASSWORD:-ratelimiter}
+      POSTGRES_DB: ${RATELIMITER_DB_NAME:-ratelimiter}
+    volumes:
+      - ./deploy/ratelimiter:/docker-entrypoint-initdb.d:ro
+      - ratelimiterdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      retries: 20
+
+  ratelimiter:
+    build:
+      context: ./deploy/ratelimiter
+      dockerfile: Dockerfile.server
+      additional_contexts:
+        src: ${RATELIMITER_SRC:-../Distributed-rate-limiter}
+    container_name: vaultly-ratelimiter
+    environment:
+      <<: *ratelimiter-env
+      POSTGRES_PASSWORD: ${RATELIMITER_DB_PASSWORD:-ratelimiter}
+    depends_on:
+      ratelimiter-db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
   kafka:
     image: apache/kafka:3.8.0
     container_name: vaultly-kafka
@@ -144,3 +173,4 @@ volumes:
   baodata:
   baoboot:
   baotoken:
+  ratelimiterdata:
