@@ -87,7 +87,7 @@ func (b *Box) backfillEnvRoles(ctx context.Context, pool *pgxpool.Pool, counts m
 		}
 		for _, x := range batch {
 			if _, err := pool.Exec(ctx, `UPDATE member_env_roles SET env_slug=$4, env_slug_hash=$5 WHERE org_id::text=$1 AND user_id::text=$2 AND env_slug=$3`,
-				x.a, x.b, x.c, b.SealName("member_env_roles.slug", x.c), b.Hash("member_env_roles.slug", x.c)); err != nil {
+				x.a, x.b, x.c, b.SealName("member_env_roles.slug", x.c), b.Hash("environments.slug", x.c)); err != nil {
 				return fmt.Errorf("member_env_roles: %w", err)
 			}
 			counts["member_env_roles"]++
