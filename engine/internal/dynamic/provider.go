@@ -96,6 +96,7 @@ func revoke(ctx context.Context, conn *pgx.Conn, username string) error {
 		return err
 	}
 	conn.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1`, username)
+	conn.Exec(ctx, fmt.Sprintf(`DROP OWNED BY %s`, role))
 	_, err = conn.Exec(ctx, fmt.Sprintf(`DROP ROLE IF EXISTS %s`, role))
 	return err
 }
