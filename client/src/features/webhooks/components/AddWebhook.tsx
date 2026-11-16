@@ -46,7 +46,7 @@ export function AddWebhook({
         ? ["*"]
         : cur.includes(e)
           ? cur.filter((x) => x !== e)
-          : [...cur, e],
+          : [...cur.filter((x) => x !== "*"), e],
     );
   return (
     <Modal title="Add webhook" onClose={onClose}>
