@@ -19,7 +19,7 @@ func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
 	u.GET("/projects/:pid/secrets/search", h.Secret.Search)
 	u.PUT("/projects/:pid/secrets", h.Secret.Put)
 	u.POST("/projects/:pid/secrets/import", h.Secret.Import)
-	u.GET("/projects/:pid/secrets/export", h.Secret.Export)
+	u.GET("/projects/:pid/secrets/export", m.Limit("export", 10, time.Minute, middleware.ByUser), h.Secret.Export)
 	u.GET("/projects/:pid/secrets/:sid", m.Limit("reveal", 60, time.Minute, middleware.ByUser), h.Secret.Get)
 	u.DELETE("/projects/:pid/secrets/:sid", h.Secret.Delete)
 	u.GET("/projects/:pid/secrets/:sid/versions", h.Secret.Versions)
