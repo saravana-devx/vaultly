@@ -62,7 +62,7 @@ export function History({
                 <Rel iso={r.at} />
               </td>
               <td className={tableCell()}>
-                {canWrite && (
+                {canWrite && i > 0 && (
                   <button
                     className={button({ size: "sm" })}
                     onClick={async () => {
