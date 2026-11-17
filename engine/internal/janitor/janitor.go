@@ -26,6 +26,7 @@ func New(interval time.Duration, jobs ...Job) *Janitor {
 // Run executes every job immediately and then on each tick until ctx is cancelled.
 func (j *Janitor) Run(ctx context.Context) {
 	t := time.NewTicker(j.interval)
+	defer t.Stop()
 	for {
 		for _, job := range j.jobs {
 			job.Run(ctx)
