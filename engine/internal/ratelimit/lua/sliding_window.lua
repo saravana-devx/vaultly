@@ -9,7 +9,7 @@ local now = t[1] * 1000
 redis.call("ZREMRANGEBYSCORE", key, "-inf", now - window_ms)
 local count = redis.call("ZCARD", key)
 
-if count > limit then
+if count >= limit then
 	local oldest = redis.call("ZRANGE", key, 0, 0, "WITHSCORES")
 	return {0, 0, tonumber(oldest[2]) + window_ms}
 end
