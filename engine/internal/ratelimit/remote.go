@@ -57,7 +57,7 @@ func (r *Remote) check(ctx context.Context, identifier string, limit int, window
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
+	if status != http.StatusOK && status != http.StatusTooManyRequests {
 		return nil, fmt.Errorf("check returned %d", status)
 	}
 	return &Result{Allowed: out.Allowed, Remaining: out.Remaining, ResetAt: time.Unix(out.ResetAt, 0)}, nil
