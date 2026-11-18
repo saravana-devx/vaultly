@@ -18,7 +18,7 @@ var magic = []byte("VLTYBK1")
 
 const (
 	saltLen    = 16
-	maxPlain   = 256 << 20
+	maxPlain   = 32 << 20
 	scryptN    = 1 << 15
 	minPassLen = 12
 )
@@ -79,9 +79,12 @@ func Open(pass string, blob []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, err := io.ReadAll(zr)
+	plain, err := io.ReadAll(io.LimitReader(zr, maxPlain+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(plain) > maxPlain {
+		return nil, errors.New("backup too large")
 	}
 	return plain, nil
 }
