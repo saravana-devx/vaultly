@@ -38,6 +38,11 @@ const KINDS: [string, string][] = [
   ["org", "Backups"],
 ];
 
+const uniqueById = (rows: AuditEvent[]) => {
+  const seen = new Set<string>();
+  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id));
+};
+
 export default function Audit() {
   const { orgId } = useAuth();
   const [kind, setKind] = useState("");
@@ -53,9 +58,7 @@ export default function Audit() {
     getNextPageParam: (page) => page.next || undefined,
   });
   // pages can overlap when new events arrive between requests: keep each event once
-  const events = (audit.data?.pages.flatMap((p) => p.events) ?? []).filter(
-    (e, i, all) => all.findIndex((x) => x.id === e.id) === i,
-  );
+  const events = uniqueById(audit.data?.pages.flatMap((p) => p.events) ?? []);
   const next = audit.hasNextPage ? "more" : "";
   const loading = audit.isFetching;
   const err = audit.error?.message ?? "";
