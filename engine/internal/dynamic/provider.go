@@ -45,7 +45,7 @@ func (Postgres) Validate(ctx context.Context, cfg Config) error {
 	}
 	defer conn.Close(ctx)
 	var canCreate bool
-	if err := conn.QueryRow(ctx, `SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user`).Scan(&canCreate); err != nil || !canCreate {
+	if err := conn.QueryRow(ctx, `SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&canCreate); err != nil || !canCreate {
 		return fmt.Errorf("the admin user needs the CREATEROLE privilege")
 	}
 	return nil
