@@ -77,7 +77,6 @@ type entry struct {
 	expires time.Time
 }
 
-// TODO: evict expired entries in the background, not only on read.
 func newCache(ttl time.Duration) *cache { return &cache{ttl: ttl, m: map[uuid.UUID]entry{}} }
 
 func (c *cache) get(id uuid.UUID) ([]byte, bool) {

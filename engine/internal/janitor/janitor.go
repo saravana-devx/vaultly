@@ -18,7 +18,6 @@ type Janitor struct {
 	jobs     []Job
 }
 
-// TODO: let jobs return errors so failures show up in the logs.
 func New(interval time.Duration, jobs ...Job) *Janitor {
 	return &Janitor{interval: interval, jobs: jobs}
 }

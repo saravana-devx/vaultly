@@ -41,7 +41,6 @@ func (s *SMTP) Send(to, subject, text, html string) error {
 	return smtp.SendMail(s.addr, auth, s.from, []string{to}, []byte(msg))
 }
 
-// TODO: remove the log sender once every environment has SMTP.
 func (Log) Send(to, subject, text, _ string) error {
 	log.Printf("mail (SMTP_HOST not set, not sent) to=%s subject=%q\n%s", to, subject, text)
 	return nil
