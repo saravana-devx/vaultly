@@ -41,7 +41,7 @@ func (s *Service) Create(ctx context.Context, a principal.Actor, org uuid.UUID, 
 	if _, err := s.access.Org(ctx, a.UserID, org, access.RoleAdmin); err != nil {
 		return nil, err
 	}
-	if len(req.Passphrase) < 8 {
+	if len(req.Passphrase) < 12 {
 		return nil, ErrPassphrase
 	}
 	name, err := s.repo.OrgName(ctx, org)

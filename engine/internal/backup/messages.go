@@ -3,7 +3,7 @@ package backup
 const (
 	MsgRestored = "Backup restored"
 
-	MsgPassphrase  = "Choose a passphrase of at least 8 characters"
+	MsgPassphrase  = "Choose a passphrase of at least 12 characters"
 	MsgNoFile      = "Attach the backup file"
 	MsgUnreadable  = "Could not read the file"
 	MsgBadFormat   = "Unsupported backup format"
