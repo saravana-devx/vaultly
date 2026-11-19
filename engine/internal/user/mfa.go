@@ -76,7 +76,7 @@ func (m *mfaService) verify(ctx context.Context, userID uuid.UUID, code string) 
 		return "", err
 	}
 	step, ok := auth.VerifyTOTP(secret, code, m.now())
-	if !ok || step < rec.LastStep {
+	if !ok || step <= rec.LastStep {
 		return "", ErrInvalidMFACode
 	}
 	if ok, err := m.repo.AcceptTOTPStep(ctx, userID, step); err != nil || !ok {
