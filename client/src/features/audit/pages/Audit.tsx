@@ -233,7 +233,7 @@ export default function Audit() {
             )
           }
         >
-          {plural(events.length, "event")}
+          {plural(shown.length, "event")}
           {shown.length !== events.length && ` of ${events.length} loaded`}
           {next && !needle && " · more available"}
         </TableFoot>
