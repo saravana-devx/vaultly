@@ -21,7 +21,7 @@ FROM alpine:${ALPINE_VERSION}
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 app
 WORKDIR /app
 # The service reads its settings from the environment but insists that a .env file exists.
-RUN touch .env
+RUN touch .env && chown app:app .env
 COPY --from=build /out/ratelimiter /usr/local/bin/ratelimiter
 USER app
 EXPOSE 8080
