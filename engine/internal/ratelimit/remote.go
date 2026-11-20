@@ -64,7 +64,7 @@ func (r *Remote) check(ctx context.Context, identifier string, limit int, window
 }
 
 func (r *Remote) apiKey(ctx context.Context, limit, seconds int) (string, error) {
-	name := fmt.Sprintf("vaultly-%d", limit)
+	name := fmt.Sprintf("vaultly-%d-%d", limit, seconds)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if k, ok := r.keys[name]; ok {
