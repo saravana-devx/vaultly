@@ -21,7 +21,7 @@ import (
 const (
 	totpStep   = 30
 	totpDigits = 6
-	totpSkew   = 3 // accept a few steps either side for clock drift
+	totpSkew   = 1 // accept one step either side for clock drift
 )
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
