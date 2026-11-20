@@ -4,7 +4,7 @@ local window_ms = tonumber(ARGV[2])
 local nonce = ARGV[3]
 
 local t = redis.call("TIME")
-local now = t[1] * 1000
+local now = t[1] * 1000 + math.floor(t[2] / 1000)
 
 redis.call("ZREMRANGEBYSCORE", key, "-inf", now - window_ms)
 local count = redis.call("ZCARD", key)
