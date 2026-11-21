@@ -57,7 +57,7 @@ func (h *Handler) Restore(c *gin.Context) {
 		httpx.Fail(c, ErrUnreadable)
 		return
 	}
-	ctx, cancel := httpx.Timeout(c, 30*time.Second)
+	ctx, cancel := httpx.Timeout(c, 5*time.Minute)
 	defer cancel()
 	res, err := h.svc.Restore(ctx, principal.From(c), org, c.PostForm("passphrase"), blob)
 	if err != nil {
