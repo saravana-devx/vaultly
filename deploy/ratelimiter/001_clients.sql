@@ -9,4 +9,4 @@ CREATE TABLE
         deleted_at TIMESTAMPTZ
     );
 
-CREATE INDEX idx_clients_deleted_at ON clients (deleted_at);
+CREATE INDEX IF NOT EXISTS idx_clients_deleted_at ON clients (deleted_at);
