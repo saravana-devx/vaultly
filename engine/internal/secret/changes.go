@@ -173,6 +173,9 @@ func (s *Service) Approve(ctx context.Context, a principal.Actor, projectID, id 
 	if err != nil {
 		return nil, err
 	}
+	if st.AuthorID == a.UserID {
+		return nil, ErrSelfApproval
+	}
 	if st.Status != "pending" {
 		return nil, ErrChangeNotPending
 	}
