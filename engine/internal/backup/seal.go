@@ -18,7 +18,7 @@ var magic = []byte("VLTYBK1")
 
 const (
 	saltLen    = 16
-	maxPlain   = 32 << 20
+	maxPlain   = 256 << 20
 	scryptN    = 1 << 15
 	minPassLen = 12
 )
