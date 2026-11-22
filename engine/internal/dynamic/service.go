@@ -202,7 +202,7 @@ func (s *Service) issue(ctx context.Context, row *ConfigRow, ttl int, createdBy 
 	if ttl <= 0 {
 		ttl = row.DefaultTTL
 	}
-	ttl = min(row.MaxTTL, ttl)
+	ttl = max(60, min(row.MaxTTL, ttl))
 	dek, err := s.keys.ProjectKey(ctx, row.ProjectID)
 	if err != nil {
 		return nil, err
