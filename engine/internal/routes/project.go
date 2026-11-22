@@ -22,7 +22,7 @@ func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
 	u.POST("/projects/:pid/changes/:cid/approve", h.Secret.Approve)
 	u.POST("/projects/:pid/changes/:cid/reject", h.Secret.Reject)
 	u.POST("/projects/:pid/changes/:cid/cancel", h.Secret.CancelChange)
-	u.GET("/projects/:pid/secrets/compare", h.Secret.Compare)
+	u.GET("/projects/:pid/secrets/compare", m.Limit("compare", 20, time.Minute, middleware.ByUser), h.Secret.Compare)
 	u.PUT("/projects/:pid/secrets", h.Secret.Put)
 	u.POST("/projects/:pid/secrets/import", h.Secret.Import)
 	u.GET("/projects/:pid/secrets/export", m.Limit("export", 10, time.Minute, middleware.ByUser), h.Secret.Export)
