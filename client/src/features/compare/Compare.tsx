@@ -37,7 +37,7 @@ export default function Compare({ project }: { project: CompareProject }) {
     setEnvs((cur) =>
       cur.includes(slug)
         ? cur.filter((e) => e !== slug)
-        : [...cur, slug],
+        : all.filter((e) => cur.includes(e) || e === slug),
     );
   const rows = (data?.rows || []).filter(
     (r) => filter === "all" || r.status !== "same",
