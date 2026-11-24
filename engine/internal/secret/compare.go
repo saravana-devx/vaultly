@@ -68,7 +68,7 @@ func compareEnvs(order []string, data []envValues) []CompareRow {
 		switch {
 		case len(row.Variant) < len(order):
 			row.Status = "missing"
-		case len(groups) > 2:
+		case len(groups) > 1:
 			row.Status = "differs"
 		default:
 			row.Status = "same"
