@@ -12,7 +12,7 @@ var shellNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // Quote returns v as a dotenv value, quoted and escaped only when it needs to be.
 func Quote(v string) string {
-	if v == "" || !strings.ContainsAny(v, " \t\n\r#\"'\\") {
+	if v == "" || !strings.ContainsAny(v, " \t\n\r#\"'\\$`=") {
 		return v
 	}
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`)
