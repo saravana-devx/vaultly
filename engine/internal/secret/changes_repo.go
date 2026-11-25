@@ -87,7 +87,7 @@ func (r *Repository) GetChange(ctx context.Context, projectID, id uuid.UUID) (*S
 // reviewers clicking at once can't both apply it.
 func (r *Repository) DecideChange(ctx context.Context, id uuid.UUID, status string, reviewer *uuid.UUID, reviewerLabel, note string) error {
 	tag, err := r.db.Exec(ctx, `UPDATE change_requests SET status=$2, reviewer_id=$3, reviewer_label=$4, note=$5, decided_at=$6
-		WHERE id=$1`, id, status, reviewer, reviewerLabel, r.box.SealName(fChangeNote, note), time.Now())
+		WHERE id=$1 AND status='pending'`, id, status, reviewer, reviewerLabel, r.box.SealName(fChangeNote, note), time.Now())
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrChangeNotPending
 	}
