@@ -307,7 +307,7 @@ func usage() {
   pull    [--format dotenv|shell|json]          print secrets
   run     -- <command...>                       run a command with secrets as environment variables
   set     KEY VALUE                             write a secret (write-enabled token)
-  logout  [--profile p]                         forgot a profile and clear the offline cache
+  logout  [--profile p]                         forget a profile and clear the offline cache
 
 flags for pull/run: --path /p  --max-age 24h (0 disables the offline cache)  --no-cache
 env: VAULTLY_TOKEN, VAULTLY_URL override the stored profile; VAULTLY_CONFIG_DIR, VAULTLY_CACHE_DIR move the files.
