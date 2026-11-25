@@ -34,7 +34,7 @@ func (e *apiError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Message
 func offlineOK(err error) bool {
 	var ae *apiError
 	if errors.As(err, &ae) {
-		return ae.Status >= 400
+		return ae.Status >= 500
 	}
 	return err != nil
 }
