@@ -32,7 +32,7 @@ esac
 
 # 3. Start everything and wait until the health checks pass.
 say "starting the stack (first run builds images, a few minutes)"
-docker compose up -d --build
+docker compose up -d --build --wait
 
 # 4. Seed demo data through the API.
 say "seeding demo data"
