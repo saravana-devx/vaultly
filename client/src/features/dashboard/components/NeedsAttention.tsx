@@ -86,7 +86,8 @@ export function NeedsAttention({
                   >
                     {a.reason
                       .replace("Secret expires", "Expires")
-                      .replace("Secret expired", "Expired")}
+                      .replace("Secret expired", "Expired")
+                      .replace(/\b1 days\b/, "1 day")}
                   </span>
                 </Link>
               ))}
