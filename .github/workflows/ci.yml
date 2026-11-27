@@ -72,4 +72,5 @@ jobs:
           DOMAIN: example.com
           JWT_SECRET: ci-only-not-a-real-secret-0123456789abcdef
           POSTGRES_PASSWORD: ci
+          REDIS_PASSWORD: ci
         run: docker compose -f docker-compose.prod.yml config -q
