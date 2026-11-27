@@ -17,7 +17,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     logging: *logging
-    ports: ["80:80", "443:443"]
+    ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
     volumes:
