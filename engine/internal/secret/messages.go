@@ -14,7 +14,7 @@ const (
 
 	MsgSecretNotFound  = "Secret not found"
 	MsgVersionNotFound = "Version not found"
-	MsgInvalidKeyPath  = "Invalid key or path"
+	MsgInvalidKeyPath  = "Invalid key or path (keys: letters, digits, _ . -)"
 	MsgInvalidPath     = "Invalid path"
 	MsgInvalidEnvPath  = "Invalid environment or path"
 	MsgValueTooLarge   = "Value is too large"
