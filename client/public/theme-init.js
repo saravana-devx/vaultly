@@ -3,7 +3,7 @@
 (function () {
   var theme = "dark";
   try {
-    var saved = localStorage.getItem("vaultly_theme");
+    var saved = localStorage.getItem("vaultly-theme");
     if (saved === "light" || saved === "dark") theme = saved;
     else if (
       window.matchMedia &&
