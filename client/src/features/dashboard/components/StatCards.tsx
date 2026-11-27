@@ -22,7 +22,7 @@ export function StatCards({
   perProject: number;
 }) {
   return (
-    <div className="mb-4 grid grid-cols-3 gap-4 min-[760px]:grid-cols-[1fr]">
+    <div className="mb-4 grid grid-cols-3 gap-4 max-[760px]:grid-cols-[1fr]">
       <Stat
         icon="key2"
         label="Service tokens"
