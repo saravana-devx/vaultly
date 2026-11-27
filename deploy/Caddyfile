@@ -14,7 +14,7 @@
 		-Server
 	}
 
-	@api path /api/*
+	@api path /api/* /healthz
 	handle @api {
 		reverse_proxy engine:8080
 	}
