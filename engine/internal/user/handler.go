@@ -46,7 +46,7 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 	if session.MFAChallenge != "" { // no cookie yet: the second factor is still owed
-		httpx.Success(c, http.StatusOK, MsgMFARequired, MFAChallengeResponse{MFARequired: true, Challenge: session.MFAChallenge})
+		httpx.Success(c, http.StatusOK, MsgMFAVerifyRequired, MFAChallengeResponse{MFARequired: true, Challenge: session.MFAChallenge, Methods: session.MFAMethods})
 		return
 	}
 	h.respond(c, http.StatusOK, MsgLoggedIn, session)
@@ -89,7 +89,7 @@ func (h *Handler) Me(c *gin.Context) {
 
 func (h *Handler) respond(c *gin.Context, status int, message string, s *Session) {
 	setRefreshCookie(c, s.RefreshToken, int(auth.RefreshTTL.Seconds()))
-	httpx.Success(c, status, message, AuthResponse{AccessToken: s.AccessToken, ExpiresIn: int(auth.AccessTTL.Seconds()), User: s.User})
+	httpx.Success(c, status, message, AuthResponse{AccessToken: s.AccessToken, ExpiresIn: int(auth.AccessTTL.Seconds()), User: s.User, StepUpToken: s.StepUpToken})
 }
 
 func setRefreshCookie(c *gin.Context, token string, maxAge int) {
@@ -114,6 +114,70 @@ func (h *Handler) LoginMFA(c *gin.Context) {
 		return
 	}
 	h.respond(c, http.StatusOK, MsgLoggedIn, session)
+}
+
+func (h *Handler) LoginRecovery(c *gin.Context) {
+	var body LoginRecoveryRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	ctx, cancel := httpx.Timeout(c, httpx.DefaultTimeout)
+	defer cancel()
+	session, err := h.svc.LoginRecovery(ctx, &body, c.ClientIP())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.respond(c, http.StatusOK, MsgLoggedIn, session)
+}
+
+func (h *Handler) LoginPasskeyBegin(c *gin.Context) {
+	var body LoginChallengeRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	ctx, cancel := httpx.Timeout(c, httpx.DefaultTimeout)
+	defer cancel()
+	options, err := h.svc.LoginPasskeyBegin(ctx, &body)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.Success(c, http.StatusOK, MsgPasskeyOptions, options)
+}
+
+func (h *Handler) LoginPasskeyFinish(c *gin.Context) {
+	var body LoginPasskeyRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	ctx, cancel := httpx.Timeout(c, httpx.DefaultTimeout)
+	defer cancel()
+	session, err := h.svc.LoginPasskeyFinish(ctx, &body, c.ClientIP())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.respond(c, http.StatusOK, MsgLoggedIn, session)
+}
+
+func (h *Handler) StepUpWithCode(c *gin.Context) {
+	var body StepUpCodeRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	ctx, cancel := httpx.Timeout(c, httpx.DefaultTimeout)
+	defer cancel()
+	out, err := h.svc.StepUpWithCode(ctx, principal.From(c), body.Code)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.Success(c, http.StatusOK, MsgStepUpDone, out)
 }
 
 func (h *Handler) MFAStatus(c *gin.Context) {

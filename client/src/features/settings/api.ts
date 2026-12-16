@@ -1,6 +1,8 @@
 import { api, apiBlob, apiForm, parse } from "@/lib/api";
 import {
   createdTokenSchema,
+  passkeyAddedSchema,
+  passkeyListSchema,
   mfaStatusSchema,
   mfaSetupSchema,
   personalTokenListSchema,
@@ -10,12 +12,15 @@ import {
   type MfaEnableInput,
   type MfaSetup,
   type MfaStatus,
+  type Passkey,
+  type PasskeyAdded,
   type PersonalToken,
   type RestoreResult,
 } from "./schemas";
 
 export const mfaKey = ["/me/mfa"];
 export const personalTokensKey = ["/me/tokens"];
+export const passkeysKey = ["/me/passkeys"];
 
 export async function getMfaStatus(): Promise<MfaStatus> {
   return parse(mfaStatusSchema, await api("/me/mfa"), "two-factor status");
@@ -49,6 +54,38 @@ export async function regenerateRecoveryCodes(code: string): Promise<string[]> {
     method: "POST",
     body: { code },
   });
+  return parse(recoveryCodesSchema, d, "recovery codes").recovery_codes;
+}
+
+export async function listPasskeys(): Promise<Passkey[]> {
+  return parse(passkeyListSchema, await api("/me/passkeys"), "passkeys");
+}
+
+// Step one of adding a passkey: the options for navigator.credentials.create(). Once the account
+// has a passkey this asks for a step-up first (handled by the API client).
+export const passkeyRegistrationOptions = () =>
+  api("/me/passkeys/register/begin", { method: "POST", quiet: true });
+
+export async function finishPasskeyRegistration(
+  name: string,
+  credential: unknown,
+): Promise<PasskeyAdded> {
+  return parse(
+    passkeyAddedSchema,
+    await api("/me/passkeys/register/finish", {
+      method: "POST",
+      body: { name, credential },
+    }),
+    "new passkey",
+  );
+}
+
+export async function removePasskey(id: string): Promise<void> {
+  await api(`/me/passkeys/${id}`, { method: "DELETE" });
+}
+
+export async function regeneratePasskeyRecoveryCodes(): Promise<string[]> {
+  const d = await api("/me/passkeys/recovery-codes", { method: "POST" });
   return parse(recoveryCodesSchema, d, "recovery codes").recovery_codes;
 }
 

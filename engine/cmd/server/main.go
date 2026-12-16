@@ -75,7 +75,10 @@ func main() {
 	if os.Getenv("GIN_MODE") == "" {
 		gin.SetMode(gin.ReleaseMode)
 	}
-	app := bootstrap.New(bootstrap.Deps{Config: cfg, DB: pool, Redis: rdb, Keys: keys, PII: box, Audit: a})
+	app, err := bootstrap.New(bootstrap.Deps{Config: cfg, DB: pool, Redis: rdb, Keys: keys, PII: box, Audit: a})
+	if err != nil {
+		log.Fatal(err)
+	}
 	if err := app.Run(ctx, log.Printf); err != nil {
 		log.Fatal(err)
 	}

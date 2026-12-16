@@ -28,7 +28,8 @@ export const auditLog: DocPage = {
             <b key="a">Sign-in</b>,
             <code key="a2">
               auth.login, auth.register, auth.mfa_enabled, auth.mfa_disabled,
-              auth.mfa_recovery_regenerated
+              auth.mfa_recovery_regenerated, auth.passkey_added,
+              auth.passkey_removed, auth.mfa_failed, auth.recovery_code_used
             </code>,
           ],
           [

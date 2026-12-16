@@ -19,6 +19,7 @@ Then open http://localhost:3000 and sign in as `lily@demo.vaultly.dev` (admin) o
 ```bash
 cp .env.example .env            # then set JWT_SECRET=$(openssl rand -hex 32)
 make up                         # = docker compose up -d --build   (make down to stop, make help for more)
+make dev                        # same stack with hot reload: air for the engine, Vite HMR for the client
 ```
 
 | Service | URL |

@@ -43,6 +43,10 @@ services:
     environment:
       APP_URL: https://${DOMAIN}
       CORS_ORIGINS: https://${DOMAIN}
+      # Passkeys are bound to DOMAIN. Changing it later means every user registers their passkeys again.
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-${DOMAIN}}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Vaultly}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-https://${DOMAIN}}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       MASTER_KEY: ${MASTER_KEY:-}
       DATABASE_URL: postgres://vaultly:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/vaultly?sslmode=disable

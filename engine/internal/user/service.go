@@ -22,12 +22,21 @@ type UserRepository interface {
 	MFARepository
 }
 
+// Passkeys is the passkey second factor; *passkey.Service implements it. It is an interface so this
+// package does not depend on WebAuthn, and passkey can depend on this package's Service instead.
+type Passkeys interface {
+	Count(ctx context.Context, userID uuid.UUID) (int, error)
+	BeginLogin(ctx context.Context, key string, userID uuid.UUID) (any, error)
+	FinishLogin(ctx context.Context, key string, userID uuid.UUID, credential []byte) error
+}
+
 type Service struct {
 	repo      UserRepository
 	pii       *pii.Box
 	sessions  *auth.Manager
 	audit     *audit.Service
 	mfa       *mfaService
+	passkeys  Passkeys
 	dummyHash string
 }
 
@@ -36,6 +45,10 @@ func NewService(repo UserRepository, box *pii.Box, sessions *auth.Manager, audit
 	return &Service{repo: repo, pii: box, sessions: sessions, audit: audit, dummyHash: dummy,
 		mfa: &mfaService{repo: repo, seal: box.Seal, open: box.Open, now: time.Now}}
 }
+
+// UsePasskeys plugs in the passkey factor. It is set after construction because the passkey
+// service itself needs this one (for account names and audit).
+func (s *Service) UsePasskeys(p Passkeys) { s.passkeys = p }
 
 func NormEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
@@ -81,17 +94,52 @@ func (s *Service) Login(ctx context.Context, req *LoginRequest, ip string) (*Ses
 		return nil, err
 	}
 	// With 2FA on, the password alone earns a short-lived challenge, not a session.
-	if m, err := s.repo.MFA(ctx, profile.ID); err != nil {
+	methods, err := s.secondFactors(ctx, profile.ID)
+	if err != nil {
 		return nil, err
-	} else if m.Enabled() {
+	}
+	if len(methods) > 0 {
 		ch, err := s.sessions.NewMFAChallenge(ctx, profile.ID)
 		if err != nil {
 			return nil, err
 		}
-		return &Session{MFAChallenge: ch}, nil
+		return &Session{MFAChallenge: ch, MFAMethods: methods}, nil
 	}
-	s.recordUser(ctx, principal.Actor{UserID: profile.ID, Email: profile.Email, IP: ip}, "auth.login", nil)
+	s.RecordUser(ctx, principal.Actor{UserID: profile.ID, Email: profile.Email, IP: ip}, "auth.login", nil)
 	return s.issue(ctx, profile)
+}
+
+// secondFactors lists the ways a user can pass the second sign-in step; empty means 2FA is off.
+// Unused recovery codes count on their own: after the last passkey is removed (allowed only while
+// codes remain), the account still needs a second step instead of quietly dropping to password-only.
+func (s *Service) secondFactors(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	m, err := s.repo.MFA(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	methods := []string{}
+	if s.passkeys != nil {
+		n, err := s.passkeys.Count(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			methods = append(methods, "passkey")
+		}
+	}
+	if m.Enabled() {
+		methods = append(methods, "totp")
+	}
+	if m.RecoveryLeft > 0 {
+		methods = append(methods, "recovery_code")
+	}
+	return methods, nil
+}
+
+// Account is the email and name a passkey is labelled with in the browser's prompt.
+func (s *Service) Account(ctx context.Context, id uuid.UUID) (email, name string, err error) {
+	p, err := s.Profile(ctx, id)
+	return p.Email, p.Name, err
 }
 
 // Refresh rotates the refresh token: the presented one is consumed and a new pair issued.

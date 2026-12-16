@@ -8,3 +8,4 @@ backups/
 
 # local diagram sources and exports (kept in Eraser)
 docs/diagrams/
+engine/tmp

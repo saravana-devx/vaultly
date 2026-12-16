@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { input } from "@/components/ui";
+import { Icon, input } from "@/components/ui";
+import { authApi, type MfaChallenge, type MfaMethod } from "@/lib/api";
+import { getPasskey } from "@/lib/webauthn";
 import { Field, Password } from "../components/fields";
-import { loginSchema, mfaCodeSchema } from "../schemas";
+import { loginSchema, mfaCodeSchema, passkeyStepSchema } from "../schemas";
 import { Aside, Layout } from "../components/AuthLayout";
 import { safeNext, site } from "../components/shared";
 
@@ -11,14 +13,42 @@ import { safeNext, site } from "../components/shared";
 const linkBtn =
   "cursor-pointer border-0 bg-transparent p-0 text-accent hover:underline";
 
+type Mode = "passkey" | "totp" | "recovery";
+
+const firstMode = (methods: MfaMethod[]): Mode =>
+  methods.includes("passkey")
+    ? "passkey"
+    : methods.includes("totp")
+      ? "totp"
+      : "recovery";
+
+const SUB: Record<Mode, string> = {
+  passkey:
+    "Use your passkey: your browser will ask for your fingerprint, face or device PIN.",
+  totp: "Enter the 6-digit code from your authenticator app.",
+  recovery:
+    "Enter one of the recovery codes you saved when you turned on two-factor sign-in. Each code works once.",
+};
+
 export function Login() {
-  const { login, loginMFA } = useAuth();
+  const { login, loginMFA, loginRecovery, loginPasskey } = useAuth();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params);
   const q = params.get("next") ? `?next=${encodeURIComponent(next)}` : "";
-  const [challenge, setChallenge] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState(false);
+  const [mfa, setMfa] = useState<MfaChallenge | null>(null);
+  const [mode, setMode] = useState<Mode>("totp");
+  // The passkey options are fetched as soon as the step shows, so clicking the button can open the
+  // browser prompt straight away (Safari only allows it right after a click).
+  const options = useRef<Promise<any> | null>(null);
+  const prefetch = (ch: string) => {
+    options.current = authApi.passkeyOptions(ch);
+    options.current.catch(() => {}); // reported when the button is clicked
+  };
+  useEffect(() => {
+    if (mfa && mode === "passkey") prefetch(mfa.challenge);
+  }, [mfa, mode]);
+
   const aside = (
     <Aside
       heading={
@@ -28,55 +58,100 @@ export function Login() {
       }
     />
   );
-  if (challenge) {
+
+  if (mfa) {
+    const startOver = () => setMfa(null);
+    // a sign-in challenge lives 5 minutes and dies after 5 wrong answers
+    const onExpired = (x: any) => {
+      if (x.status === 401 && /timed out/i.test(x.message)) startOver();
+      throw x;
+    };
+    const switches = (
+      [
+        ["passkey", "Use your passkey", "passkey"],
+        ["totp", "Use the authenticator app", "totp"],
+        ["recovery", "Use a recovery code", "recovery_code"],
+      ] as const
+    ).filter(([m, , method]) => m !== mode && mfa.methods.includes(method));
+    const alt = (
+      <>
+        {switches.map(([m, label]) => (
+          <span key={m}>
+            <button
+              type="button"
+              className={linkBtn}
+              onClick={() => setMode(m)}
+            >
+              {label}
+            </button>{" "}
+            ·{" "}
+          </span>
+        ))}
+        <button type="button" className={linkBtn} onClick={startOver}>
+          Start over
+        </button>
+      </>
+    );
+
+    if (mode === "passkey") {
+      return (
+        <Layout
+          key="passkey"
+          title="Confirm it’s you"
+          cta="Use passkey"
+          aside={aside}
+          sub={SUB.passkey}
+          alt={alt}
+          schema={passkeyStepSchema}
+          defaultValues={{}}
+          onSubmit={async () => {
+            try {
+              const opts = await (options.current ??
+                authApi.passkeyOptions(mfa.challenge));
+              options.current = null;
+              const credential = await getPasskey(opts);
+              await loginPasskey(mfa.challenge, credential);
+              nav(next);
+            } catch (x) {
+              // each set of options answers once: get fresh ones for the next click
+              prefetch(mfa.challenge);
+              onExpired(x);
+            }
+          }}
+        >
+          {() => (
+            <div className="mb-6 flex items-center gap-3 rounded-[10px] border border-line px-4 py-3 text-[13.5px] text-muted">
+              <Icon name="key2" size={22} className="text-accent" />
+              Your passkey never leaves your device. Vaultly only checks its
+              signature.
+            </div>
+          )}
+        </Layout>
+      );
+    }
+
     return (
       <Layout
-        key={recovery ? "rc" : "totp"}
+        key={mode}
         title="Two-factor sign-in"
         cta="Verify"
         aside={aside}
-        sub={
-          recovery
-            ? "Enter one of the recovery codes you saved when you turned on two-factor sign-in. Each code works once."
-            : "Enter the 6-digit code from your authenticator app."
-        }
-        alt={
-          <>
-            <button
-              type="button"
-              className={linkBtn}
-              onClick={() => setRecovery(!recovery)}
-            >
-              {recovery ? "Use the authenticator app" : "Use a recovery code"}
-            </button>{" "}
-            ·{" "}
-            <button
-              type="button"
-              className={linkBtn}
-              onClick={() => {
-                setChallenge(null);
-                setRecovery(false);
-              }}
-            >
-              Start over
-            </button>
-          </>
-        }
+        sub={SUB[mode]}
+        alt={alt}
         schema={mfaCodeSchema}
         defaultValues={{ code: "" }}
         onSubmit={async ({ code }) => {
           try {
-            await loginMFA(challenge, code);
+            if (mode === "recovery") await loginRecovery(mfa.challenge, code);
+            else await loginMFA(mfa.challenge, code);
             nav(next);
           } catch (x) {
-            if (x.status === 401 && /timed out/i.test(x.message))
-              setChallenge(null);
-            throw x;
+            onExpired(x);
           }
         }}
       >
         {({ register }) =>
-          recovery ? (
+          mode === "recovery" ? (
             <Field label="Recovery code">
               <input
                 {...register("code")}
@@ -126,8 +201,10 @@ export function Login() {
       defaultValues={{ email: "", password: "" }}
       onSubmit={async ({ email, password }) => {
         const ch = await login(email, password);
-        if (ch) setChallenge(ch);
-        else nav(next);
+        if (ch) {
+          setMode(firstMode(ch.methods));
+          setMfa(ch);
+        } else nav(next);
       }}
     >
       {({ register }) => (

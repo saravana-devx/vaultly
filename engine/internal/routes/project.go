@@ -25,9 +25,11 @@ func registerProject(u *gin.RouterGroup, h Handlers, m *middleware.Set) {
 	u.GET("/projects/:pid/secrets/compare", m.Limit("compare", 20, time.Minute, middleware.ByUser), h.Secret.Compare)
 	u.PUT("/projects/:pid/secrets", h.Secret.Put)
 	u.POST("/projects/:pid/secrets/import", h.Secret.Import)
-	u.GET("/projects/:pid/secrets/export", m.Limit("export", 10, time.Minute, middleware.ByUser), h.Secret.Export)
-	u.GET("/projects/:pid/secrets/:sid", m.Limit("reveal", 60, time.Minute, middleware.ByUser), h.Secret.Get)
-	u.DELETE("/projects/:pid/secrets/:sid", h.Secret.Delete)
+	// Step-up hook: reading a value, bulk export and delete need a fresh passkey check
+	// (see middleware.StepUp); the CLI's personal and service tokens pass through.
+	u.GET("/projects/:pid/secrets/export", m.Limit("export", 10, time.Minute, middleware.ByUser), m.StepUp(), h.Secret.Export)
+	u.GET("/projects/:pid/secrets/:sid", m.Limit("reveal", 60, time.Minute, middleware.ByUser), m.StepUp(), h.Secret.Get)
+	u.DELETE("/projects/:pid/secrets/:sid", m.StepUp(), h.Secret.Delete)
 	u.GET("/projects/:pid/secrets/:sid/versions", h.Secret.Versions)
 	u.POST("/projects/:pid/secrets/:sid/rollback", h.Secret.Rollback)
 	u.POST("/projects/:pid/secrets/:sid/rotate", h.Secret.Rotate)

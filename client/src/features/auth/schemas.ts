@@ -18,6 +18,12 @@ export type AuthOrg = z.infer<typeof orgSchema>;
 
 export const orgListSchema = z.array(orgSchema);
 
+export const stepUpSchema = z.looseObject({
+  step_up_token: z.string(),
+  expires_in: z.number(),
+});
+export type StepUp = z.infer<typeof stepUpSchema>;
+
 // Form input. The browser's own validation (required, type, minLength, pattern) runs first, so the
 // schemas only describe the shape of the values; the field is called "new" to keep its input name.
 export const loginSchema = z.object({
@@ -28,6 +34,9 @@ export type LoginInput = z.infer<typeof loginSchema>;
 
 export const mfaCodeSchema = z.object({ code: z.string() });
 export type MfaCodeInput = z.infer<typeof mfaCodeSchema>;
+
+// The passkey step has no fields: the browser's own prompt collects the fingerprint or PIN.
+export const passkeyStepSchema = z.object({});
 
 export const registerFormSchema = z.object({
   name: z.string(),

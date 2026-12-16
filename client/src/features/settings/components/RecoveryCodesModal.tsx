@@ -11,8 +11,8 @@ export function RecoveryCodesModal({
   return (
     <Modal title="Save your recovery codes" onClose={onClose}>
       <div className={alert(true)}>
-        If you lose your phone, these codes are the only way back in. Each works
-        once. They won’t be shown again.
+        If you lose your phone or passkey device, these codes are the only way
+        back in. Each works once. They won’t be shown again.
       </div>
       <ol className="m-[14px_0] columns-2 gap-6 pl-[22px] font-mono text-[14px] [&_li]:py-[3px]">
         {codes.map((c) => (

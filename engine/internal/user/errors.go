@@ -18,4 +18,5 @@ var (
 	ErrMFANoSetup          = apperr.Invalid(MsgMFANoSetup)
 	ErrMFANeedSession      = apperr.Forbidden(MsgMFANeedSession)
 	ErrWrongPassword       = apperr.Unauthorized(MsgWrongPassword)
+	ErrInvalidRecovery     = apperr.Unauthorized(MsgInvalidRecovery)
 )

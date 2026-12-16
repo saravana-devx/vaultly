@@ -25,6 +25,7 @@ import (
 	"vaultly/internal/member"
 	"vaultly/internal/middleware"
 	"vaultly/internal/org"
+	"vaultly/internal/passkey"
 	"vaultly/internal/pii"
 	"vaultly/internal/project"
 	"vaultly/internal/ratelimit"
@@ -50,7 +51,7 @@ type App struct {
 	port    string
 }
 
-func New(d Deps) *App {
+func New(d Deps) (*App, error) {
 	cfg, db := d.Config, d.DB
 
 	accessSvc := access.NewService(access.NewRepository(db, d.PII), d.PII)
@@ -58,6 +59,12 @@ func New(d Deps) *App {
 	sessions := auth.NewManager(cfg.JWTSecret, d.Redis)
 
 	users := user.NewService(user.NewRepository(db), d.PII, sessions, d.Audit)
+	passkeys, err := passkey.NewService(passkey.Config{RPID: cfg.WebAuthnRPID, RPName: cfg.WebAuthnRPName, Origins: cfg.WebAuthnOrigins},
+		passkey.NewRepository(db), d.Redis, d.PII, sessions, users)
+	if err != nil {
+		return nil, err
+	}
+	users.UsePasskeys(passkeys)
 	tokens := token.NewService(token.NewRepository(db, d.PII), accessSvc, d.PII, d.Audit)
 	secrets := secret.NewService(secret.NewRepository(db, d.PII), accessSvc, keys, d.PII, d.Audit)
 
@@ -76,6 +83,7 @@ func New(d Deps) *App {
 
 	h := routes.Handlers{
 		User:        user.NewHandler(users),
+		Passkey:     passkey.NewHandler(passkeys),
 		Org:         org.NewHandler(org.NewService(org.NewRepository(db, d.PII), accessSvc, d.PII)),
 		Member:      member.NewHandler(member.NewService(member.NewRepository(db, d.PII), accessSvc, users, d.Audit)),
 		Invite:      invite.NewHandler(invite.NewService(invite.NewRepository(db, d.PII), accessSvc, users, d.PII, mailer, d.Audit, cfg.AppURL)),
@@ -89,7 +97,7 @@ func New(d Deps) *App {
 		Audit:       audit.NewHandler(audit.NewReader(db, accessSvc, d.PII)),
 	}
 
-	mw := middleware.New(sessions, tokens, newLimiter(cfg, d.Redis), cfg.CORSOrigins)
+	mw := middleware.New(sessions, tokens, newLimiter(cfg, d.Redis), cfg.CORSOrigins).WithStepUp(passkeys)
 	r := gin.New()
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 	routes.Register(r, h, mw)
@@ -98,7 +106,7 @@ func New(d Deps) *App {
 		janitor.JobFunc(func(ctx context.Context) { dyn.RevokeExpired(ctx) }),
 		janitor.JobFunc(secrets.AnnounceExpired),
 	)
-	return &App{router: r, janitor: jan, port: cfg.Port}
+	return &App{router: r, janitor: jan, port: cfg.Port}, nil
 }
 
 // newLimiter uses the standalone Distributed-rate-limiter service when configured and falls

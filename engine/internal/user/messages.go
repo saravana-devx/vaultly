@@ -14,7 +14,6 @@ const (
 	MsgSessionExpired     = "Session expired"
 	MsgUserNotFound       = "No user with that email. Ask them to sign up first"
 
-	MsgMFARequired         = "Enter the code from your authenticator app"
 	MsgMFAStatus           = "Two-factor status fetched"
 	MsgMFASetup            = "Scan the QR code, then confirm with a code"
 	MsgMFAEnabled          = "Two-factor sign-in is on. Save your recovery codes now"
@@ -27,4 +26,9 @@ const (
 	MsgMFANoSetup          = "Start setup first"
 	MsgMFANeedSession      = "Sign in with your password to change two-factor settings"
 	MsgWrongPassword       = "Wrong password"
+
+	MsgMFAVerifyRequired = "Confirm it's you to finish signing in"
+	MsgPasskeyOptions    = "Confirm with your passkey"
+	MsgInvalidRecovery   = "That recovery code is not valid or was already used"
+	MsgStepUpDone        = "Verified. Sensitive actions are unlocked for 5 minutes"
 )

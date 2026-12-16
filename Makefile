@@ -9,7 +9,7 @@ GO_RUN       := docker run --rm -v "$(CURDIR)/engine":/src -v vaultly-gomod:/go/
 s            ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help demo up down restart build ps logs psql redis test vet fmt check prod-up prod-down prod-ps prod-logs backup
+.PHONY: help demo up dev dev-logs down restart build ps logs psql redis test vet fmt check prod-up prod-down prod-ps prod-logs backup
 
 help: ## show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -22,6 +22,13 @@ demo: ## fresh clone -> running, seeded app in one command (only needs Docker)
 up: ## start the dev stack (builds images, waits for the engine)
 	$(COMPOSE) up -d --build
 	@echo "app: http://localhost:3000   api: http://localhost:8080   mail: http://localhost:8025"
+
+dev: ## dev stack with hot reload (engine via air, client via Vite HMR)
+	$(COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+	@echo "app: http://localhost:3000 (hot reload)   api: http://localhost:8080   logs: make dev-logs s=engine"
+
+dev-logs: ## follow hot-reload logs:  make dev-logs s=engine
+	$(COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml logs -f --tail=100 $(s)
 
 down: ## stop the dev stack; volumes (your data) are kept
 	$(COMPOSE) down

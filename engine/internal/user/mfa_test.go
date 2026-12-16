@@ -271,3 +271,18 @@ func TestMFAVerifyWhenOff(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A passkey-only account has recovery codes but no authenticator app: the codes must still work,
+// while a 6-digit code is refused because there is no app to check it against.
+func TestMFARecoveryCodesWorkWithoutTheApp(t *testing.T) {
+	m, repo, _ := newMFA(t)
+	codes, hashes := newRecoveryCodes()
+	repo.setCodes(hashes)
+
+	if method, err := m.verify(context.Background(), uuid.New(), codes[0]); err != nil || method != "recovery_code" {
+		t.Fatalf("recovery code without app: %s, %v", method, err)
+	}
+	if _, err := m.verify(context.Background(), uuid.New(), "123456"); !errors.Is(err, ErrMFANotEnabled) {
+		t.Fatalf("app code without app: %v", err)
+	}
+}

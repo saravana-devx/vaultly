@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Org, User } from "@/lib/types";
-import { authApi, refreshSession } from "@/lib/api";
+import { authApi, refreshSession, type MfaChallenge } from "@/lib/api";
 import { listOrgs } from "./api";
 import type { RegisterInput } from "./schemas";
 import { queryClient } from "@/lib/query";
@@ -20,9 +20,12 @@ export interface AuthValue {
   org: Org | undefined;
   switchOrg: (id: string) => void;
   reloadOrgs: () => Promise<Org[]>;
-  /** Resolves to a challenge string when a second factor is still needed. */
-  login: (email: string, password: string) => Promise<string | null>;
+  /** Resolves to the challenge (and allowed methods) when a second factor is still needed. */
+  login: (email: string, password: string) => Promise<MfaChallenge | null>;
   loginMFA: (challenge: string, code: string) => Promise<void>;
+  loginRecovery: (challenge: string, code: string) => Promise<void>;
+  /** credential is navigator.credentials.get()'s result as JSON (see lib/webauthn). */
+  loginPasskey: (challenge: string, credential: unknown) => Promise<void>;
   register: (body: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -83,12 +86,16 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
     reloadOrgs: loadOrgs,
     login: async (e: string, p: string) => {
       const r = await authApi.login(e, p);
-      if (r.challenge) return r.challenge;
+      if (r.mfa) return r.mfa;
       await start(r.user);
       return null;
     },
     loginMFA: async (ch: string, code: string) =>
       start(await authApi.loginMFA(ch, code)),
+    loginRecovery: async (ch: string, code: string) =>
+      start(await authApi.loginRecovery(ch, code)),
+    loginPasskey: async (ch: string, credential: unknown) =>
+      start(await authApi.loginPasskey(ch, credential)),
     register: async (b: RegisterInput) => start(await authApi.register(b)),
     logout: async () => {
       await authApi.logout();

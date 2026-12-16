@@ -15,6 +15,7 @@ import (
 	"vaultly/internal/member"
 	"vaultly/internal/middleware"
 	"vaultly/internal/org"
+	"vaultly/internal/passkey"
 	"vaultly/internal/project"
 	"vaultly/internal/secret"
 	"vaultly/internal/token"
@@ -24,6 +25,7 @@ import (
 
 type Handlers struct {
 	User        *user.Handler
+	Passkey     *passkey.Handler
 	Org         *org.Handler
 	Member      *member.Handler
 	Invite      *invite.Handler
@@ -45,7 +47,7 @@ func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
 	registerAuth(api, h, m)
 
 	users := api.Group("", m.UserAuth(), m.Limit("user", 600, time.Minute, middleware.ByUser))
-	registerAccount(users, h)
+	registerAccount(users, h, m)
 	registerWorkspace(users, h, m)
 	registerProject(users, h, m)
 

@@ -18,7 +18,7 @@ export function NavBar({
       )}
     >
       <div
-        className={cn(wrap, "flex h-16 items-center gap-9 max-[960px]:gap-4")}
+        className={cn(wrap, "flex justify-between h-16 items-center gap-9 max-[960px]:gap-4")}
       >
         <Link to="/">
           <Logo />

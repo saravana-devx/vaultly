@@ -439,7 +439,7 @@ export default function Shell() {
             />
           )}
         </header>
-        <main className="w-full max-w-[1280px] flex-[1_0_auto] px-[clamp(20px,3vw,40px)] pt-0 pb-[72px]">
+        <main className="mx-auto w-full max-w-[1760px] flex-[1_0_auto] px-[clamp(20px,3vw,40px)] pt-0 pb-[72px]">
           {orgId ? (
             <Outlet key={orgId} />
           ) : (

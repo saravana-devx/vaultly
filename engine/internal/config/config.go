@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -18,7 +20,14 @@ type Config struct {
 	JWTSecret    string
 	CORSOrigins  []string
 
-	AppURL   string
+	AppURL string
+
+	// Passkeys (WebAuthn). RPID is the domain passkeys are bound to; origins are the exact page
+	// origins allowed to use them. Derived from APP_URL and CORS_ORIGINS unless set.
+	WebAuthnRPID    string
+	WebAuthnRPName  string
+	WebAuthnOrigins []string
+
 	SMTPHost string
 	SMTPPort string
 	SMTPUser string
@@ -68,6 +77,9 @@ func Load() (*Config, error) {
 	if o := get("CORS_ORIGINS", "http://localhost:5173,http://localhost:3000"); o != "" {
 		c.CORSOrigins = strings.Split(o, ",")
 	}
+	if err := c.loadWebAuthn(); err != nil {
+		return nil, err
+	}
 	ttl, err := strconv.Atoi(get("KEY_CACHE_TTL_SECONDS", "60"))
 	if err != nil || ttl < 0 {
 		return nil, fmt.Errorf("KEY_CACHE_TTL_SECONDS must be a non-negative integer")
@@ -89,6 +101,57 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("JWT_SECRET is required and must be at least 32 characters")
 	}
 	return c, nil
+}
+
+// loadWebAuthn reads WEBAUTHN_RP_ID, WEBAUTHN_RP_NAME and WEBAUTHN_ORIGINS. With none set, dev gets
+// RP ID "localhost" with origins http://localhost:3000 and :5173, and production gets DOMAIN from
+// APP_URL=https://DOMAIN. It refuses to start on a mismatch, which would otherwise surface only as
+// every passkey prompt failing in the browser.
+func (c *Config) loadWebAuthn() error {
+	c.WebAuthnRPName = get("WEBAUTHN_RP_NAME", "Vaultly")
+	c.WebAuthnRPID = strings.ToLower(os.Getenv("WEBAUTHN_RP_ID"))
+	if c.WebAuthnRPID == "" {
+		u, err := url.Parse(c.AppURL)
+		if err != nil || u.Hostname() == "" {
+			return fmt.Errorf("APP_URL must be a URL like https://vault.example.com (or set WEBAUTHN_RP_ID)")
+		}
+		c.WebAuthnRPID = strings.ToLower(u.Hostname())
+	}
+	if net.ParseIP(c.WebAuthnRPID) != nil {
+		return fmt.Errorf("WEBAUTHN_RP_ID %q is an IP address; passkeys need a domain name (use localhost in dev)", c.WebAuthnRPID)
+	}
+	if o := os.Getenv("WEBAUTHN_ORIGINS"); o != "" {
+		c.WebAuthnOrigins = splitList(o)
+	} else {
+		c.WebAuthnOrigins = splitList(strings.Join(append([]string{c.AppURL}, c.CORSOrigins...), ","))
+	}
+	for _, o := range c.WebAuthnOrigins {
+		u, err := url.Parse(o)
+		if err != nil || u.Hostname() == "" {
+			return fmt.Errorf("WEBAUTHN_ORIGINS: %q is not an origin like https://vault.example.com", o)
+		}
+		host := strings.ToLower(u.Hostname())
+		if host != c.WebAuthnRPID && !strings.HasSuffix(host, "."+c.WebAuthnRPID) {
+			return fmt.Errorf("WebAuthn origin %q is not on the RP ID %q (set WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS)", o, c.WebAuthnRPID)
+		}
+		if u.Scheme != "https" && host != "localhost" {
+			return fmt.Errorf("WebAuthn origin %q must use https (browsers allow plain http only on localhost)", o)
+		}
+	}
+	return nil
+}
+
+// splitList splits a comma list, trims spaces and trailing slashes, and drops blanks and repeats.
+func splitList(s string) []string {
+	seen, out := map[string]bool{}, []string{}
+	for _, v := range strings.Split(s, ",") {
+		v = strings.TrimRight(strings.TrimSpace(v), "/")
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func get(k, def string) string {

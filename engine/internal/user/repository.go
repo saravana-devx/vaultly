@@ -108,7 +108,9 @@ func (r *Repository) DisableTOTP(ctx context.Context, userID uuid.UUID) error {
 			totp_enabled_at=NULL WHERE id=$1`, userID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM mfa_recovery_codes WHERE user_id=$1`, userID)
+		// Recovery codes are shared with passkeys: keep them while the account still has one.
+		_, err := tx.Exec(ctx, `DELETE FROM mfa_recovery_codes WHERE user_id=$1
+			AND NOT EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id=$1)`, userID)
 		return err
 	})
 }

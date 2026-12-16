@@ -18,6 +18,23 @@ export const setToken = (t: string | null) => {
   accessToken = t;
 };
 
+// Step-up: sensitive routes (reveal, delete, export) answer 403 with "X-Step-Up: required" when the
+// user has a passkey and hasn't re-verified in the last 5 minutes. api() then asks the registered
+// handler (a dialog that runs the passkey prompt), stores the token it earns, and retries once.
+// Several requests failing together share one prompt.
+let stepUp: { token: string; until: number } | null = null;
+let stepUpHandler: (() => Promise<boolean>) | null = null;
+let stepping: Promise<boolean> | null = null;
+
+export const rememberStepUp = (token: string, seconds: number) => {
+  stepUp = { token, until: Date.now() + (seconds - 10) * 1000 };
+};
+export const setStepUpHandler = (fn: (() => Promise<boolean>) | null) => {
+  stepUpHandler = fn;
+};
+const stepUpToken = () =>
+  stepUp && stepUp.until > Date.now() ? stepUp.token : null;
+
 // One axios instance. Every status resolves (the helpers below decide what is an error), responses
 // stay raw text so JSON/non-JSON handling is ours, and cookies are sent same-origin only.
 const http = axios.create({
@@ -52,6 +69,8 @@ function raw(
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth && accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const su = auth && stepUpToken();
+  if (su) headers["X-Step-Up"] = su;
   return send({
     url: path,
     method,
@@ -88,6 +107,17 @@ export async function api(path: string, opts: ApiOptions = {}): Promise<any> {
     if (await refreshSession()) r = await raw(path, opts);
     else window.dispatchEvent(new Event("vaultly:logout"));
   }
+  if (
+    r.status === 403 &&
+    r.headers["x-step-up"] === "required" &&
+    stepUpHandler
+  ) {
+    stepUp = null;
+    stepping ||= stepUpHandler().finally(() => {
+      stepping = null;
+    });
+    if (await stepping) r = await raw(path, opts);
+  }
   const ok = r.status >= 200 && r.status <= 299;
   if (r.status === 204) return null;
   if (!isJson(r)) {
@@ -101,29 +131,45 @@ export async function api(path: string, opts: ApiOptions = {}): Promise<any> {
   return body.data ?? null;
 }
 
+export type MfaMethod = "passkey" | "totp" | "recovery_code";
+export interface MfaChallenge {
+  challenge: string;
+  methods: MfaMethod[];
+}
+
+// A second-factor sign-in also returns a step-up token: no new prompt for the next 5 minutes.
+function signedIn(d: any) {
+  accessToken = d.access_token;
+  if (d.step_up_token) rememberStepUp(d.step_up_token, 300);
+  return d.user;
+}
+
+const post = (path: string, body: unknown) =>
+  api(path, { method: "POST", body, auth: false, quiet: true });
+
 export const authApi = {
-  // Returns the user, or { challenge } when the account has two-factor sign-in on.
-  login: async (email: string, password: string) => {
-    const d = await api("/auth/login", {
-      method: "POST",
-      body: { email, password },
-      auth: false,
-      quiet: true,
-    });
-    if (d.mfa_required) return { challenge: d.challenge as string };
-    accessToken = d.access_token;
-    return { user: d.user };
+  // Returns the user, or the challenge (and allowed methods) when a second factor is owed.
+  login: async (
+    email: string,
+    password: string,
+  ): Promise<{ user?: any; mfa?: MfaChallenge }> => {
+    const d = await post("/auth/login", { email, password });
+    if (d.mfa_required)
+      return {
+        mfa: { challenge: d.challenge, methods: d.methods ?? ["totp"] },
+      };
+    return { user: signedIn(d) };
   },
-  loginMFA: async (challenge: string, code: string) => {
-    const d = await api("/auth/login/mfa", {
-      method: "POST",
-      body: { challenge, code },
-      auth: false,
-      quiet: true,
-    });
-    accessToken = d.access_token;
-    return d.user;
-  },
+  loginMFA: async (challenge: string, code: string) =>
+    signedIn(await post("/auth/login/mfa", { challenge, code })),
+  loginRecovery: async (challenge: string, code: string) =>
+    signedIn(await post("/auth/login/recovery", { challenge, code })),
+  passkeyOptions: (challenge: string) =>
+    post("/auth/login/passkey/begin", { challenge }),
+  loginPasskey: async (challenge: string, credential: unknown) =>
+    signedIn(
+      await post("/auth/login/passkey/finish", { challenge, credential }),
+    ),
   register: async (body: object) => {
     const d = await api("/auth/register", {
       method: "POST",
@@ -141,6 +187,7 @@ export const authApi = {
       quiet: true,
     }).catch(() => {});
     accessToken = null;
+    stepUp = null;
   },
 };
 
@@ -151,6 +198,7 @@ async function authed(config: AxiosRequestConfig) {
       headers: {
         ...(config.headers as Record<string, string>),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(stepUpToken() ? { "X-Step-Up": stepUpToken()! } : {}),
       },
     });
   let r = await go();

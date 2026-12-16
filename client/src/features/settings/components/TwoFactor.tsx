@@ -5,7 +5,9 @@ import {
   disableMfa,
   enableMfa,
   getMfaStatus,
+  listPasskeys,
   mfaKey,
+  passkeysKey,
   regenerateRecoveryCodes,
   startMfaSetup,
 } from "../api";
@@ -23,6 +25,10 @@ export function TwoFactor() {
   const { data: st = null, refetch: load } = useQuery({
     queryKey: mfaKey,
     queryFn: getMfaStatus,
+  });
+  const { data: passkeys = [] } = useQuery({
+    queryKey: passkeysKey,
+    queryFn: listPasskeys,
   });
 
   const start = async () => {
@@ -55,10 +61,11 @@ export function TwoFactor() {
     <section className={section}>
       <div className={sect}>
         <div>
-          <h2>Two-factor sign-in</h2>
+          <h2>Authenticator app</h2>
           <small>
             Ask for a code from an authenticator app (1Password, Google
-            Authenticator, Authy…) after your password.
+            Authenticator, Authy…) after your password. Works alongside
+            passkeys.
           </small>
         </div>
         {st && !st.enabled && (
@@ -110,7 +117,9 @@ export function TwoFactor() {
           </div>
         ) : (
           <p className="text-muted" style={{ fontSize: 13.5 }}>
-            Off. Anyone with your password can sign in.
+            {passkeys.length
+              ? "Off. Your passkeys protect sign-in."
+              : "Off. Anyone with your password can sign in."}
           </p>
         ))}
 

@@ -1,0 +1,34 @@
+# Hot-reload overlay for the dev stack:  make dev
+# (= docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build)
+#   engine: air rebuilds and restarts the Go server on every save
+#   client: Vite dev server with HMR on http://localhost:3000 (same URL, so passkeys still work)
+# `make up` goes back to the normal built images.
+
+services:
+  engine:
+    build:
+      target: dev
+    volumes:
+      - ./engine:/src
+      - gomod:/go/pkg/mod
+      - gobuild:/root/.cache/go-build
+
+  client:
+    build:
+      target: dev
+    environment:
+      API_PROXY_TARGET: http://engine:8080
+      VITE_POLL: ${VITE_POLL:-}
+    volumes:
+      - ./client:/app
+      - /app/node_modules # keep the image's node_modules, not the host's
+    ports: !override
+      - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1"]
+      interval: 5s
+      start_period: 30s
+
+volumes:
+  gomod:
+  gobuild:

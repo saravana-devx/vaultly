@@ -3,12 +3,14 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"vaultly/internal/apperr"
 	"vaultly/internal/auth"
@@ -30,7 +32,16 @@ type Set struct {
 	tokens   *token.Service
 	limiter  ratelimit.Limiter
 	origins  map[string]bool
+	passkeys PasskeyCounter
 }
+
+// PasskeyCounter tells the step-up check whether a user has passkeys; *passkey.Service implements it.
+type PasskeyCounter interface {
+	Count(ctx context.Context, userID uuid.UUID) (int, error)
+}
+
+// WithStepUp turns on the step-up check (StepUp) for users who have passkeys.
+func (m *Set) WithStepUp(p PasskeyCounter) *Set { m.passkeys = p; return m }
 
 func New(sessions *auth.Manager, tokens *token.Service, limiter ratelimit.Limiter, origins []string) *Set {
 	allowed := map[string]bool{}
@@ -46,7 +57,8 @@ func (m *Set) CORS() gin.HandlerFunc {
 			h := c.Writer.Header()
 			h.Set("Access-Control-Allow-Origin", o)
 			h.Set("Access-Control-Allow-Credentials", "true")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+StepUpHeader)
+			h.Set("Access-Control-Expose-Headers", StepUpHeader)
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			h.Set("Vary", "Origin")
 		}
@@ -103,6 +115,41 @@ func (m *Set) UserAuth() gin.HandlerFunc {
 		}
 		principal.Set(c, principal.Actor{UserID: id, Email: claims.Email, IP: c.ClientIP()})
 		c.Next()
+	}
+}
+
+// StepUpHeader carries a step-up token on requests, and "required" on a 403 that wants one.
+const StepUpHeader = "X-Step-Up"
+
+const MsgStepUpRequired = "Confirm it's you with your passkey to continue"
+
+// StepUp guards sensitive routes (reveal, delete, export). A browser session of a user who has
+// a passkey must send a step-up token, earned by re-verifying in the last 5 minutes. Otherwise it
+// gets 403 with "X-Step-Up: required", which the web app answers by prompting for the passkey and
+// retrying. Personal and service tokens pass: the CLI and CI have no passkey to touch, and those
+// tokens are already scoped, revocable credentials. Must run after UserAuth.
+func (m *Set) StepUp() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		a := principal.From(c)
+		if m.passkeys == nil || a.IsToken() || a.ViaPAT {
+			c.Next()
+			return
+		}
+		if uid, ok := m.sessions.StepUpUser(c.Request.Context(), c.GetHeader(StepUpHeader)); ok && uid == a.UserID {
+			c.Next()
+			return
+		}
+		n, err := m.passkeys.Count(c.Request.Context(), a.UserID)
+		if err != nil {
+			httpx.AbortFail(c, err)
+			return
+		}
+		if n == 0 {
+			c.Next()
+			return
+		}
+		c.Header(StepUpHeader, "required")
+		httpx.AbortError(c, http.StatusForbidden, MsgStepUpRequired)
 	}
 }
 

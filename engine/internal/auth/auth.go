@@ -111,6 +111,38 @@ func mfaKey(tok string) string {
 	return "mfa:" + hex.EncodeToString(h[:])
 }
 
+// Step-up tokens prove the user re-verified a second factor a moment ago. Sensitive routes
+// (reveal, delete, export) accept one in the X-Step-Up header. They are bound to one user,
+// stored hashed, and reusable until they expire, so revealing five secrets asks once, not five times.
+const StepUpTTL = 5 * time.Minute
+
+func (m *Manager) NewStepUpToken(ctx context.Context, userID uuid.UUID) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	return tok, m.rdb.Set(ctx, stepUpKey(tok), userID.String(), StepUpTTL).Err()
+}
+
+// StepUpUser returns the user a live step-up token belongs to.
+func (m *Manager) StepUpUser(ctx context.Context, tok string) (uuid.UUID, bool) {
+	if tok == "" {
+		return uuid.Nil, false
+	}
+	v, err := m.rdb.Get(ctx, stepUpKey(tok)).Result()
+	if err != nil {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(v)
+	return id, err == nil
+}
+
+func stepUpKey(tok string) string {
+	h := sha256.Sum256([]byte(tok))
+	return "su:" + hex.EncodeToString(h[:])
+}
+
 // Refresh tokens are opaque, stored hashed in Redis, and rotated on every use.
 func (m *Manager) NewRefreshToken(ctx context.Context, userID uuid.UUID) (string, error) {
 	b := make([]byte, 32)

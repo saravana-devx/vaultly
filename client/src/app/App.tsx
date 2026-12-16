@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth";
 import { Landing } from "@/features/landing";
-import { Login, Register } from "@/features/auth";
+import { Login, Register, StepUpPrompt } from "@/features/auth";
 import { Shell } from "@/components/layout";
 import { Dashboard } from "@/features/dashboard";
 import { Projects, Project } from "@/features/projects";
@@ -103,6 +103,7 @@ export default function App() {
       </Routes>
       <Toaster />
       <ConfirmHost />
+      <StepUpPrompt />
     </>
   );
 }

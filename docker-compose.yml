@@ -5,6 +5,10 @@ x-engine-env: &engine-env
   PORT: "8080"
   APP_URL: ${APP_URL:-http://localhost:3000}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+  # Passkeys: empty = derived from APP_URL / CORS_ORIGINS (RP ID "localhost" in dev)
+  WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+  WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Vaultly}
+  WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
   MASTER_KEY: ${MASTER_KEY:-}
   KEY_PROVIDER: ${KEY_PROVIDER:-openbao}

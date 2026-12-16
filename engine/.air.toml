@@ -1,0 +1,23 @@
+# air config for `make dev`: rebuild + restart the API on every Go change.
+# Binaries go to /go/bin (on PATH), so `docker compose exec engine server seed-demo` and
+# `... engine vaultly pull` work the same as in the normal image.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o /go/bin/server ./cmd/server && go build -o /go/bin/vaultly ./cmd/vaultly"
+  entrypoint = ["/go/bin/server"]
+  include_ext = ["go", "sql", "yml"]
+  exclude_dir = ["tmp", "bin"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 300
+  # Graceful shutdown: the server drains on SIGINT.
+  send_interrupt = true
+  kill_delay = "5s"
+  stop_on_error = true
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = true
