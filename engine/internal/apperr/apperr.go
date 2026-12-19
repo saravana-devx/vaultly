@@ -14,6 +14,7 @@ const (
 	KindConflict
 	KindGone
 	KindUpstream
+	KindTooLarge
 )
 
 type Error struct {
@@ -32,6 +33,7 @@ func NotFound(message string) *Error     { return New(KindNotFound, message) }
 func Conflict(message string) *Error     { return New(KindConflict, message) }
 func Gone(message string) *Error         { return New(KindGone, message) }
 func Upstream(message string) *Error     { return New(KindUpstream, message) }
+func TooLarge(message string) *Error     { return New(KindTooLarge, message) }
 
 func As(err error) (*Error, bool) {
 	var e *Error

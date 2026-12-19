@@ -12,6 +12,8 @@ type AI struct {
 	GeminiEmbedModel string
 	GroqAPIKey       string
 	GroqChatModel    string
+	// ScanSummary adds an AI-written risk summary to leak scans. It also needs Enabled.
+	ScanSummary bool
 }
 
 // LoadAI reads only the assistant's settings, so cmd/ingest can run without the server's secrets.
@@ -22,6 +24,7 @@ func LoadAI() AI {
 		GeminiEmbedModel: os.Getenv("GEMINI_EMBED_MODEL"),
 		GroqAPIKey:       os.Getenv("GROQ_API_KEY"),
 		GroqChatModel:    os.Getenv("GROQ_CHAT_MODEL"),
+		ScanSummary:      os.Getenv("SCANNER_AI_SUMMARY") == "true",
 	}
 }
 

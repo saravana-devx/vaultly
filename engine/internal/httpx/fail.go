@@ -17,6 +17,7 @@ var statusByKind = map[apperr.Kind]int{
 	apperr.KindConflict:     http.StatusConflict,
 	apperr.KindGone:         http.StatusGone,
 	apperr.KindUpstream:     http.StatusBadGateway,
+	apperr.KindTooLarge:     http.StatusRequestEntityTooLarge,
 }
 
 // Fail maps a service error to its HTTP response. Anything that is not an apperr.Error is

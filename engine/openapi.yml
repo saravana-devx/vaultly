@@ -15,6 +15,7 @@ info:
       The refresh token lives in the httpOnly cookie `vaultly_rt` (path `/api/auth`).
     - The CLI and CI use service tokens (`vst_...`) on the `/api/v1` routes. A service token is
       scoped to one environment and one folder path, can carry an IP allowlist and may be read-only.
+    - AI agents use agent tokens (`vat_...`) on the `/api/agent` routes. One covers one secret and works once.
 
     **Rate limits.** Limited routes answer `429` with `Retry-After` and set
     `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (unix seconds).
@@ -85,6 +86,14 @@ tags:
     description: Project service tokens (vst_...) for the CLI and CI, scoped to one environment and folder path.
   - name: Machine API
     description: Routes under /api/v1 authenticated with a service token. Limited to 600 requests per minute per token.
+  - name: AI assistant
+    description: Answers about Vaultly from its documentation. Off unless the server runs with `AI_ENABLED=true`.
+  - name: AI agents
+    description: Let an AI agent's code use one secret, once, after a person approved it. The AI model never sees the secret. `/api/agent-runs` drives the built-in report agent.
+  - name: Agent API
+    description: Routes for an agent's code, authenticated with a single-use agent token (vat_...).
+  - name: Leak scanner
+    description: Finds secrets that were left in a file. Results are masked.
 security:
   - userAuth: []
 paths:
@@ -2955,6 +2964,420 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/ai/status:
+    get:
+      tags: [AI assistant]
+      operationId: aiStatus
+      summary: Tell whether the AI features are on
+      description: |
+        True when the server runs with `AI_ENABLED=true`. When false, the other `/api/ai` routes do not exist (plain-text 404).
+      responses:
+        '200':
+          description: Status fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AiStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/ai/ask:
+    post:
+      tags: [AI assistant]
+      operationId: askDocs
+      summary: Ask the documentation a question
+      description: |
+        Answers from Vaultly's own documentation, with the passages used. Says "I don't know." with no sources
+        when the documentation has no answer. The question is sent to Google and Groq: never put a secret in it.
+        Rate limit: 20 per minute per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiQuestion' }
+      responses:
+        '200':
+          description: Question answered.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AiAnswer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+  /api/ai/audit-search:
+    post:
+      tags: [Audit]
+      operationId: searchAudit
+      summary: Search the audit log in plain English
+      description: |
+        An AI model turns the sentence into a filter. The server checks every field of it and decides which
+        workspaces are searched: only those where the caller is an admin. The model sees the sentence, never
+        audit data. `400` when the sentence or the filter makes no sense; `filters_used` shows how it was
+        understood. Audited as `audit.search`. Rate limit: 20 per minute per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuditSearchRequest' }
+      responses:
+        '200':
+          description: Audit log searched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AuditSearchResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+  /api/agent-tokens:
+    post:
+      tags: [AI agents]
+      operationId: issueAgentToken
+      summary: Let an agent use one secret once
+      description: |
+        Creates a token (`vat_...`) for one stored secret, or for one login made from a dynamic secret. It works
+        once, for 2 minutes by default and 10 at most, and is returned once. Needs the developer role in the
+        environment and a signed-in session: personal access tokens get `403`. Audited as `agent.issue` with the
+        agent's name and the reason. Rate limit: 30 per minute per user.
+      parameters:
+        - $ref: '#/components/parameters/StepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueAgentTokenRequest' }
+      responses:
+        '201':
+          description: Agent token created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentTokenIssued' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/StepUpRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/agent-tokens/{id}/revoke:
+    post:
+      tags: [AI agents]
+      operationId: revokeAgentToken
+      summary: Take an approval back
+      description: |
+        Ends a token that was not used yet. `409` when it is already used, expired or revoked. Needs the developer
+        role in the environment. Audited as `agent.revoke`.
+      parameters:
+        - { name: id, in: path, required: true, description: Agent token id., schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Agent token revoked (no `data`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/agent/secret:
+    get:
+      tags: [Agent API]
+      operationId: fetchAgentSecret
+      summary: Trade an agent token for its secret
+      description: |
+        Authenticated by the agent token alone. Give the id and environment the token was approved for; anything
+        else is refused with `403`. The token is checked and marked used in one transaction, so it works once even
+        when requests arrive together. For a dynamic secret a new login is made, and `temporary` is true: call
+        `/api/agent/done` when finished. Stored values are returned as they are, without expanding references.
+        Audited as `agent.use`, or `agent.deny` with the reason. Rate limit: 30 per minute per IP address, shared
+        with `/api/agent/done`.
+      security:
+        - agentAuth: []
+      parameters:
+        - { name: secret_id, in: query, required: false, description: A stored secret. Give this or dynamic_id., schema: { type: string, format: uuid } }
+        - { name: dynamic_id, in: query, required: false, description: A dynamic secret. Give this or secret_id., schema: { type: string, format: uuid } }
+        - { name: environment, in: query, required: true, description: Environment slug., schema: { type: string, maxLength: 64, example: dev } }
+      responses:
+        '200':
+          description: Secret fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentSecret' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: The token is missing, unknown, already used, expired or revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: The token does not cover this secret or environment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410':
+          description: The secret itself has expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502':
+          description: 'The database refused to make a login. The token is used up: ask for a new approval.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/agent/done:
+    post:
+      tags: [Agent API]
+      operationId: finishAgent
+      summary: Delete the agent's login
+      description: |
+        Authenticated by the same, now used, agent token. Deletes the login made for it. `ended` is false when
+        there is none, so calling it twice is harmless. If it is never called, the login expires after a minute
+        and is deleted then. Audited as `agent.done`.
+      security:
+        - agentAuth: []
+      responses:
+        '200':
+          description: Agent finished.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentDone' }
+        '401':
+          description: The token is missing or unknown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502':
+          description: The login could not be deleted yet. It expires within a minute.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/agent-runs/status:
+    get:
+      tags: [AI agents]
+      operationId: agentStatus
+      summary: Tell whether the report agent is running
+      description: |
+        `enabled` is false when the server has no report agent, or the agent has no AI key.
+      responses:
+        '200':
+          description: Status fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/agent-runs:
+    post:
+      tags: [AI agents]
+      operationId: startAgentRun
+      summary: Ask the report agent for a report
+      description: |
+        The agent answers, or stops with `status: waiting` and a `request` for access to a secret. The caller needs
+        at least the viewer role in the project. The question is sent to Groq. Runs are kept in memory for about
+        15 minutes. Rate limit: 10 per minute per user, shared with `/reuse`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartAgentRunRequest' }
+      responses:
+        '200':
+          description: Report started.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentRun' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+  /api/agent-runs/sample:
+    post:
+      tags: [AI agents]
+      operationId: addSampleDatabase
+      summary: Set up temporary logins for the sample database
+      description: |
+        Adds a dynamic secret named `reports-db` to the project's `dev` environment. Returns the existing one when
+        it is already there. Requires the project admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentSampleRequest' }
+      responses:
+        '201':
+          description: Temporary logins set up.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentSample' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/agent-runs/{id}/approve:
+    post:
+      tags: [AI agents]
+      operationId: approveAgentRun
+      summary: Approve what the agent asked for
+      description: |
+        Repeat what `request` showed. The server makes a token for exactly that, hands it to the agent, and returns
+        the finished run. The answer never holds the token. Same rules as `POST /api/agent-tokens`, and the same
+        rate limit of 30 per minute per user.
+      parameters:
+        - { name: id, in: path, required: true, description: Run id., schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/StepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveAgentRunRequest' }
+      responses:
+        '200':
+          description: Access approved for one use.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentRun' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/StepUpRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+  /api/agent-runs/{id}/deny:
+    post:
+      tags: [AI agents]
+      operationId: denyAgentRun
+      summary: Refuse what the agent asked for
+      description: |
+        No token is made. The agent finishes without the secret. `409` when the run is not waiting.
+      parameters:
+        - { name: id, in: path, required: true, description: Run id., schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Access refused.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentRun' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+  /api/agent-runs/{id}/reuse:
+    post:
+      tags: [AI agents]
+      operationId: reuseAgentCredentials
+      summary: Try the old credentials again
+      description: |
+        Has the agent try its used token, and the deleted login if there was one, to show that both are refused.
+        `409` when the run has not used a token.
+      parameters:
+        - { name: id, in: path, required: true, description: Run id., schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Old credentials tried again.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentReuse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+  /api/scanner/scan:
+    post:
+      tags: [Leak scanner]
+      operationId: scanForLeaks
+      summary: Find secrets left in a text
+      description: |
+        Checks up to 200 KB of text for keys, tokens and passwords. Matches are returned masked, and neither they
+        nor the text are stored or logged. Lines with the comment `vaultly-scan:ignore` are skipped and counted.
+        `risk_summary` is present only when the server has `SCANNER_AI_SUMMARY=true`; the AI model then gets only
+        the types and counts of findings. Rate limit: 30 per minute per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScanRequest' }
+      responses:
+        '200':
+          description: Scan finished.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ScanResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 components:
   securitySchemes:
     userAuth:
@@ -2967,6 +3390,11 @@ components:
       scheme: bearer
       bearerFormat: vst_ service token
       description: Service token scoped to one environment and path (CLI and CI).
+    agentAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: vat_ agent token
+      description: Single-use token for one secret, from /api/agent-tokens.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -3020,6 +3448,27 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     Conflict:
       description: The request conflicts with the current state (duplicate, stale, already decided).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    StepUpRequired:
+      description: |
+        The caller's role does not allow this, or step-up is required: the user has a passkey and sent no valid
+        `X-Step-Up` token. Only the second case carries `X-Step-Up: required`; get a token from
+        `/api/me/step-up/finish` (or `/code`) and retry.
+      headers:
+        X-Step-Up:
+          schema: { type: string, enum: [required] }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PayloadTooLarge:
+      description: The content is over the size limit.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadGateway:
+      description: A service behind Vaultly (AI provider, report agent or database) is busy or did not answer. Try again.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -3897,3 +4346,182 @@ components:
         last_used_at: { type: string, format: date-time, nullable: true }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
+    AiStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+    AiQuestion:
+      type: object
+      required: [question]
+      properties:
+        question: { type: string, minLength: 3, maxLength: 500, example: 'How do I rotate a service token?' }
+    AiAnswer:
+      type: object
+      properties:
+        answer: { type: string }
+        sources:
+          type: array
+          description: The passages the answer came from; empty when there was no answer.
+          items:
+            type: object
+            properties:
+              source: { type: string, example: docs/cli.md }
+              snippet: { type: string }
+    AuditSearchRequest:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string, minLength: 3, maxLength: 500, example: 'who revealed prod secrets last week?' }
+        org_id: { type: string, format: uuid, description: 'Search only this workspace. Without it, every workspace the caller administers.' }
+        timezone: { type: string, maxLength: 64, default: UTC, example: Asia/Kolkata, description: 'IANA name; decides when days like today begin.' }
+    AuditSearchResult:
+      type: object
+      properties:
+        filters_used:
+          type: object
+          description: How the sentence was understood. Parts it did not mention are left out.
+          properties:
+            action: { type: string, example: secret.read }
+            environment: { type: string, example: prod }
+            actor: { type: string, description: Email address or user id. }
+            from: { type: string, format: date-time }
+            to: { type: string, format: date-time }
+            limit: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        results:
+          type: array
+          description: Newest first.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/AuditEvent'
+              - type: object
+                properties:
+                  org_id: { type: string, format: uuid }
+    IssueAgentTokenRequest:
+      type: object
+      description: Give either secret_id or dynamic_id.
+      required: [agent_name, environment, reason]
+      properties:
+        agent_name: { type: string, maxLength: 64, pattern: '^[a-z0-9][a-z0-9-]*$', example: db-report-bot }
+        secret_id: { type: string, format: uuid, description: A stored secret. }
+        dynamic_id: { type: string, format: uuid, description: 'A dynamic secret; the agent gets a login made for this one use.' }
+        environment: { type: string, maxLength: 64, example: dev, description: Environment slug of the secret. }
+        ttl_seconds: { type: integer, minimum: 10, maximum: 600, default: 120 }
+        reason: { type: string, maxLength: 200, example: monthly revenue report }
+    AgentTokenIssued:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        token: { type: string, description: 'The raw vat_ token, shown once.' }
+        agent_name: { type: string }
+        environment: { type: string }
+        expires_at: { type: string, format: date-time }
+    AgentSecret:
+      type: object
+      properties:
+        key: { type: string, example: REPORTS_DB_URL }
+        environment: { type: string, example: dev }
+        value: { type: string, description: 'The secret, or the connection URL of a login made for this use.' }
+        temporary: { type: boolean, description: The value is a login that /api/agent/done deletes. }
+        expires_at: { type: string, format: date-time, description: When a temporary login ends by itself. Absent for stored secrets. }
+    AgentDone:
+      type: object
+      properties:
+        ended: { type: boolean, description: Whether a login was deleted. }
+    AgentStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        sample: { type: boolean, description: Whether the server can set up its sample database. }
+    StartAgentRunRequest:
+      type: object
+      required: [project_id, question]
+      properties:
+        project_id: { type: string, format: uuid, description: 'Project that holds the agent''s secret.' }
+        question: { type: string, minLength: 3, maxLength: 300, example: Give me the monthly revenue report. }
+    ApproveAgentRunRequest:
+      type: object
+      description: What the run's request showed. Give either dynamic_id or secret_id.
+      required: [environment, reason]
+      properties:
+        dynamic_id: { type: string, format: uuid }
+        secret_id: { type: string, format: uuid }
+        environment: { type: string, maxLength: 64 }
+        reason: { type: string, maxLength: 200 }
+    AgentRun:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [waiting, done, failed] }
+        question: { type: string }
+        request:
+          type: object
+          description: What the agent asks for, while waiting. Has no id when the project has no fitting secret.
+          properties:
+            secret_name: { type: string, example: REPORTS_DB_URL }
+            environment: { type: string, example: dev }
+            path: { type: string, example: /agents }
+            reason: { type: string }
+            dynamic_id: { type: string, format: uuid }
+            secret_id: { type: string, format: uuid }
+        answer: { type: string, description: 'The agent''s summary, when done.' }
+        report:
+          type: object
+          description: The rows behind the answer, when a report ran.
+          properties:
+            name: { type: string, example: monthly_revenue }
+            rows:
+              type: array
+              items: { type: object, additionalProperties: true }
+            login_deleted: { type: boolean, description: The login made for this report is gone again. }
+        error: { type: string, description: Why the run failed. }
+    AgentAttempt:
+      type: object
+      properties:
+        refused: { type: boolean }
+        detail: { type: string, example: 401 Agent token was already used }
+    AgentReuse:
+      type: object
+      properties:
+        token: { $ref: '#/components/schemas/AgentAttempt' }
+        login: { $ref: '#/components/schemas/AgentAttempt' }
+    AgentSampleRequest:
+      type: object
+      required: [project_id]
+      properties:
+        project_id: { type: string, format: uuid }
+    AgentSample:
+      type: object
+      properties:
+        dynamic_id: { type: string, format: uuid }
+    ScanRequest:
+      type: object
+      required: [filename, content]
+      properties:
+        filename: { type: string, maxLength: 255, example: .env }
+        content: { type: string, description: At most 200 KB (204800 bytes of UTF-8). }
+    ScanFinding:
+      type: object
+      properties:
+        line: { type: integer, minimum: 1 }
+        rule: { type: string, example: aws_access_key_id }
+        type: { type: string, example: AWS access key ID }
+        severity: { type: string, enum: [high, medium, low] }
+        preview: { type: string, example: AKIA********, description: 'At most the first 4 characters, then asterisks.' }
+        fix: { type: string }
+    ScanResult:
+      type: object
+      properties:
+        findings:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/ScanFinding' }
+        counts:
+          type: object
+          description: All findings, also those beyond the first 500.
+          properties:
+            high: { type: integer }
+            medium: { type: integer }
+            low: { type: integer }
+        ignored: { type: integer, description: Lines skipped because of an ignore comment. }
+        truncated: { type: boolean, description: There were more than 500 findings. }
+        risk_summary: { type: string, description: Written by an AI model from types and counts alone. }

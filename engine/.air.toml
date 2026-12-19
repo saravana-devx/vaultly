@@ -5,7 +5,7 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -o /go/bin/server ./cmd/server && go build -o /go/bin/vaultly ./cmd/vaultly && go build -o /go/bin/ingest ./cmd/ingest"
+  cmd = "go build -o /go/bin/server ./cmd/server && go build -o /go/bin/vaultly ./cmd/vaultly && go build -o /go/bin/ingest ./cmd/ingest && go build -o /go/bin/vaultly-scan ./cmd/vaultly-scan"
   entrypoint = ["/go/bin/server"]
   include_ext = ["go", "sql", "yml"]
   exclude_dir = ["tmp", "bin"]

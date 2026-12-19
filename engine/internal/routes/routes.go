@@ -20,6 +20,7 @@ import (
 	"vaultly/internal/org"
 	"vaultly/internal/passkey"
 	"vaultly/internal/project"
+	"vaultly/internal/scanner"
 	"vaultly/internal/secret"
 	"vaultly/internal/token"
 	"vaultly/internal/user"
@@ -42,6 +43,7 @@ type Handlers struct {
 	Audit       *audit.Handler
 	AgentToken  *agenttoken.Handler
 	AgentRun    *agentrun.Handler
+	Scanner     *scanner.Handler
 	AI          *ai.Handler // nil unless AI_ENABLED=true
 }
 
@@ -58,6 +60,7 @@ func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
 	registerProject(users, h, m)
 	registerAgentTokens(users, h, m)
 	ai.RegisterRoutes(users, h.AI, m)
+	scanner.RegisterRoutes(users, h.Scanner, m)
 
 	registerMachine(api, h, m)
 	registerAgent(api, h, m)

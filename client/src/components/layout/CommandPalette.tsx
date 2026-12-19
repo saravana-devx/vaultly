@@ -116,6 +116,14 @@ export default function CommandPalette({
             },
           ]
         : []),
+      {
+        id: "p:scanner",
+        kind: "Page",
+        label: "Leak scanner",
+        desc: "Find secrets that were left in a file",
+        icon: "shield",
+        run: go("/dashboard/scanner"),
+      },
       ...(admin
         ? [
             {

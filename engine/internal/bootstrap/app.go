@@ -33,6 +33,7 @@ import (
 	"vaultly/internal/project"
 	"vaultly/internal/ratelimit"
 	"vaultly/internal/routes"
+	"vaultly/internal/scanner"
 	"vaultly/internal/secret"
 	"vaultly/internal/token"
 	"vaultly/internal/user"
@@ -106,6 +107,7 @@ func New(d Deps) (*App, error) {
 		AgentRun:    agentrun.NewHandler(agentrun.NewService(cfg.AgentURL, cfg.AgentSampleDBURL, agentTokens, secrets, dyn)),
 	}
 
+	var scanLLM scanner.LLM // stays nil unless the AI summary is on
 	if cfg.AI.Enabled {
 		docs := ai.NewRepository(db)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -114,8 +116,13 @@ func New(d Deps) (*App, error) {
 			return nil, err
 		}
 		llm := ai.NewHTTPClient(cfg.AI)
+		if cfg.AI.ScanSummary {
+			scanLLM = llm
+		}
 		h.AI = ai.NewHandler(ai.NewService(docs, llm), ai.NewAuditSearch(llm, auditReader, accessSvc, d.Audit))
 	}
+
+	h.Scanner = scanner.NewHandler(scanner.NewService(scanLLM))
 
 	mw := middleware.New(sessions, tokens, newLimiter(cfg, d.Redis), cfg.CORSOrigins).WithStepUp(passkeys)
 	r := gin.New()

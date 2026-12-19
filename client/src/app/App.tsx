@@ -9,6 +9,7 @@ import { Projects, Project } from "@/features/projects";
 import { Members, Invite } from "@/features/members";
 import { Agents } from "@/features/agents";
 import { Audit } from "@/features/audit";
+import { Scanner } from "@/features/scanner";
 import { Settings } from "@/features/settings";
 import { Docs } from "@/features/docs";
 import { AssistantWidget, useAssistantStatus } from "@/features/assistant";
@@ -103,6 +104,7 @@ export default function App() {
           <Route path="projects/:pid" element={<Project />} />
           <Route path="members" element={<Members />} />
           <Route path="agents" element={<Agents />} />
+          <Route path="scanner" element={<Scanner />} />
           <Route path="audit" element={<Audit />} />
           <Route path="settings" element={<Settings />} />
         </Route>

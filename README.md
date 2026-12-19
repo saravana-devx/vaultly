@@ -59,6 +59,18 @@ Open **AI agents** in the app: ask for a report, approve the secret, and see the
 make agent-demo                 # needs the dev stack with demo data, Node 22+ and GROQ_API_KEY in .env
 ```
 
+## Leak scanner
+
+Finds keys, tokens and passwords left in a file, and shows only masked previews. Use **Leak scanner** in the app, `POST /api/scanner/scan`, or the command line:
+
+```bash
+cd engine && go build -o vaultly-scan ./cmd/vaultly-scan
+vaultly-scan .env                       # exit code 1 for a high-severity finding
+printf '#!/bin/sh\nexec vaultly-scan -staged\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+```
+
+Put `vaultly-scan:ignore` in a comment to skip a line. Rules and limits: [`docs/leak-scanner.md`](docs/leak-scanner.md).
+
 ## Deploy (HTTPS on a single server)
 
 ```bash

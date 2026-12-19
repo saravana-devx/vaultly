@@ -32,6 +32,8 @@ x-engine-env: &engine-env
   GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-2}
   GROQ_API_KEY: ${GROQ_API_KEY:-}
   GROQ_CHAT_MODEL: ${GROQ_CHAT_MODEL:-openai/gpt-oss-120b}
+  # Leak scanner: add an AI-written risk summary. Only finding types and counts are sent, never text.
+  SCANNER_AI_SUMMARY: ${SCANNER_AI_SUMMARY:-false}
   # Report agent (AI agents page). With this login, which can only create others, Vaultly
   # makes one for each report and deletes it afterwards. It becomes a dynamic secret on request.
   AGENT_URL: http://report-agent:8090

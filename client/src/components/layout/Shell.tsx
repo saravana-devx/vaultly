@@ -235,12 +235,19 @@ export default function Shell({ onAskDocs }: { onAskDocs?: () => void }) {
           <Icon name="users" />
           <span className={nl}>Members</span>
         </NavLink>
+        <div className={navH}>
+          <span>Security</span>
+        </div>
         {agents && (
           <NavLink to="/dashboard/agents" className={link} title="AI agents">
             <Icon name="bot" />
             <span className={nl}>AI agents</span>
           </NavLink>
         )}
+        <NavLink to="/dashboard/scanner" className={link} title="Leak scanner">
+          <Icon name="shield" />
+          <span className={nl}>Leak scanner</span>
+        </NavLink>
         {admin && (
           <NavLink to="/dashboard/audit" className={link} title="Audit log">
             <Icon name="log" />
