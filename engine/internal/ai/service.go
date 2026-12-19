@@ -1,6 +1,7 @@
 // Package ai answers questions about Vaultly from its documentation (retrieval-augmented
-// generation). It only ever sees text ingested from docs/*.md: it has no access to the secret,
-// keystore or crypto packages, and must never be given any.
+// generation), and turns sentences into audit-log filters (audit_search.go). The model only ever sees
+// the user's own text and passages ingested from docs/*.md, never stored data such as audit entries.
+// This package has no access to the secret, keystore or crypto packages, and must never be given any.
 package ai
 
 import (

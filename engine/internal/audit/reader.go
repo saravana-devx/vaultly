@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"vaultly/internal/access"
@@ -17,14 +18,46 @@ import (
 	"vaultly/internal/principal"
 )
 
+// ReadSealer also looks people up by email (a blind index, since emails are stored encrypted).
+type ReadSealer interface {
+	Sealer
+	Index(string) []byte
+}
+
 type Reader struct {
 	db     *pgxpool.Pool
 	access *access.Service
-	sealer Sealer
+	sealer ReadSealer
 }
 
-func NewReader(db *pgxpool.Pool, access *access.Service, sealer Sealer) *Reader {
+func NewReader(db *pgxpool.Pool, access *access.Service, sealer ReadSealer) *Reader {
 	return &Reader{db: db, access: access, sealer: sealer}
+}
+
+const (
+	entryColumns = `a.id, a.project_id, p.name, a.actor_type, a.actor_label, a.action, a.resource, a.metadata, a.ip, a.created_at`
+	entryTables  = ` FROM audit_logs a LEFT JOIN projects p ON p.id = a.project_id`
+)
+
+// scanEntry reads entryColumns, then any extra columns, and opens the sealed fields.
+func (r *Reader) scanEntry(row pgx.Row, e *Entry, extra ...any) error {
+	var md *string
+	dest := append([]any{&e.ID, &e.ProjectID, &e.Project, &e.ActorType, &e.Actor, &e.Action, &e.Resource, &md, &e.IP, &e.At}, extra...)
+	if err := row.Scan(dest...); err != nil {
+		return err
+	}
+	e.Metadata = map[string]any{}
+	if md != nil {
+		_ = r.sealer.OpenJSON(fMetadata, *md, &e.Metadata)
+	}
+	e.Actor = r.sealer.OpenLabel(e.Actor)
+	e.Resource = r.sealer.OpenLabel(e.Resource)
+	e.IP = r.sealer.OpenLabel(e.IP)
+	if e.Project != nil {
+		name := r.sealer.OpenName("projects.name", *e.Project)
+		e.Project = &name
+	}
+	return nil
 }
 
 // List returns one page of the workspace's activity, newest first. Only admins may read it.
@@ -33,8 +66,7 @@ func (r *Reader) List(ctx context.Context, a principal.Actor, org uuid.UUID, q L
 		return nil, err
 	}
 	args := []any{org, q.Before}
-	sql := `SELECT a.id, a.project_id, p.name, a.actor_type, a.actor_label, a.action, a.resource, a.metadata, a.ip, a.created_at
-		FROM audit_logs a LEFT JOIN projects p ON p.id = a.project_id WHERE a.org_id=$1`
+	sql := `SELECT ` + entryColumns + entryTables + ` WHERE a.org_id=$1`
 	if q.BeforeID != nil {
 		// Keyset on (created_at, id), matching the ORDER BY, so events that share the last
 		// timestamp of a page are not skipped.
@@ -61,20 +93,8 @@ func (r *Reader) List(ctx context.Context, a principal.Actor, org uuid.UUID, q L
 	page := &Page{Events: []Entry{}}
 	for rows.Next() {
 		var e Entry
-		var md *string
-		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Project, &e.ActorType, &e.Actor, &e.Action, &e.Resource, &md, &e.IP, &e.At); err != nil {
+		if err := r.scanEntry(rows, &e); err != nil {
 			return nil, err
-		}
-		e.Metadata = map[string]any{}
-		if md != nil {
-			_ = r.sealer.OpenJSON(fMetadata, *md, &e.Metadata)
-		}
-		e.Actor = r.sealer.OpenLabel(e.Actor)
-		e.Resource = r.sealer.OpenLabel(e.Resource)
-		e.IP = r.sealer.OpenLabel(e.IP)
-		if e.Project != nil {
-			name := r.sealer.OpenName("projects.name", *e.Project)
-			e.Project = &name
 		}
 		page.Events = append(page.Events, e)
 	}

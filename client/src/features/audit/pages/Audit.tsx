@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth";
+import { useAssistantStatus } from "@/features/assistant";
 import { Avatar, Icon, shortName } from "@/components/ui";
 import { getAuditPage } from "../api";
-import type { AuditEvent } from "../schemas";
+import { AuditSearch } from "../components/AuditSearch";
+import type { AuditEvent, AuditSearchResult } from "../schemas";
 import { describeEvent } from "@/lib/events";
 import {
   button,
+  cn,
   input,
   pageHead,
   scrollX,
@@ -17,9 +20,9 @@ import {
 } from "@/components/ui";
 import { EmptyRow, Rel, StateDot, TableFoot, plural } from "@/components/ui";
 
-// search box with the magnifier icon inside the input (old .search; not in primitives.ts)
-const search =
-  "relative [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:top-2 [&>svg]:left-2.5 [&>svg]:text-muted";
+// a control with an icon laid over it (both 34px high, so the icon sits in the middle)
+const withIcon =
+  "relative max-[640px]:w-full [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:top-[9.5px] [&>svg]:text-muted";
 // old .alert (not in primitives.ts)
 const alert =
   "mb-4 rounded-[8px] bg-danger-soft px-3 py-2.5 text-[13.5px] text-danger";
@@ -36,6 +39,7 @@ const KINDS: [string, string][] = [
   ["integration", "Integrations"],
   ["dynamic", "Dynamic secrets"],
   ["org", "Backups"],
+  ["audit", "Audit searches"],
 ];
 
 const uniqueById = (rows: AuditEvent[]) => {
@@ -47,6 +51,9 @@ export default function Audit() {
   const { orgId } = useAuth();
   const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
+  const aiSearch = useAssistantStatus(true).data?.enabled ?? false;
+  // Results of a plain-English search replace the list until they are cleared.
+  const [found, setFound] = useState<AuditSearchResult | null>(null);
   // The type filter runs on the server so it covers the whole log. Actor, resource and IP are
   // stored encrypted, so the search box can only look through the events loaded so far.
   // Pages are fetched with a cursor ("before" = the last event id of the previous page).
@@ -63,13 +70,15 @@ export default function Audit() {
   const loading = audit.isFetching;
   const err = audit.error?.message ?? "";
   const needle = q.trim().toLowerCase();
-  const shown = events.filter(
-    (e) =>
-      !needle ||
-      `${e.actor} ${e.resource} ${e.ip} ${e.project ?? ""}`
-        .toLowerCase()
-        .includes(needle),
-  );
+  const shown = found
+    ? found.results
+    : events.filter(
+        (e) =>
+          !needle ||
+          `${e.actor} ${e.resource} ${e.ip} ${e.project ?? ""}`
+            .toLowerCase()
+            .includes(needle),
+      );
   return (
     <>
       <div className={pageHead}>
@@ -80,38 +89,51 @@ export default function Audit() {
         <button
           className={button()}
           disabled={loading}
-          onClick={() => audit.refetch()}
+          onClick={() => {
+            setFound(null);
+            audit.refetch();
+          }}
         >
           <Icon name="rotate" size={15} /> Refresh
         </button>
       </div>
-      <div className="flex flex-wrap gap-2 pb-3.5">
-        <div className={search}>
-          <Icon name="search" size={15} />
-          <input
-            className={input({ className: "h-8 w-auto min-w-[150px] pl-8" })}
-            placeholder="Search actor, resource, project or IP"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+      {aiSearch && (
+        <AuditSearch orgId={orgId!} result={found} onResult={setFound} />
+      )}
+      {!found && (
+        <div className="flex flex-wrap gap-2 pb-3.5">
+          <div className={cn(withIcon, "w-[340px] [&>svg]:left-2.5")}>
+            <Icon name="search" size={15} />
+            <input
+              className={input({ className: "pl-8" })}
+              placeholder="Filter by actor, resource, project or IP"
+              aria-label="Filter loaded events"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          <div className={cn(withIcon, "w-[180px] [&>svg]:right-2.5")}>
+            <select
+              aria-label="Event type"
+              className={input({
+                kind: "select",
+                className: "pr-8",
+              })}
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value);
+              }}
+            >
+              {KINDS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <Icon name="down" size={15} />
+          </div>
         </div>
-        <select
-          className={input({
-            kind: "select",
-            className: "w-auto min-w-[150px]",
-          })}
-          value={kind}
-          onChange={(e) => {
-            setKind(e.target.value);
-          }}
-        >
-          {KINDS.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
+      )}
       {err && <div className={alert}>{err}</div>}
       <div className={scrollX()}>
         <table className={table({ className: "min-w-[880px] table-fixed" })}>
@@ -195,10 +217,18 @@ export default function Audit() {
                 </tr>
               );
             })}
-            {!shown.length && loading && (
+            {!shown.length && !found && loading && (
               <EmptyRow cols={5} icon="log" title="Loading events…" />
             )}
-            {!shown.length && !loading && (
+            {found && !shown.length && (
+              <EmptyRow
+                cols={5}
+                icon="log"
+                title="No events match"
+                hint="Check how your question was understood above, or ask it another way."
+              />
+            )}
+            {!shown.length && !found && !loading && (
               <EmptyRow
                 cols={5}
                 icon="log"
@@ -222,7 +252,8 @@ export default function Audit() {
         </table>
         <TableFoot
           right={
-            next && (
+            next &&
+            !found && (
               <button
                 className={button({ size: "sm" })}
                 disabled={loading}
@@ -234,8 +265,11 @@ export default function Audit() {
           }
         >
           {plural(shown.length, "event")}
-          {shown.length !== events.length && ` of ${events.length} loaded`}
-          {next && !needle && " · more available"}
+          {found
+            ? shown.length === found.filters_used.limit &&
+              " · there may be older ones"
+            : shown.length !== events.length && ` of ${events.length} loaded`}
+          {next && !found && !needle && " · more available"}
         </TableFoot>
       </div>
     </>

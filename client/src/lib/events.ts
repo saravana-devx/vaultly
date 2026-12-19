@@ -1,5 +1,6 @@
 // Human wording for audit actions, shared by the dashboard feed and the audit table.
 const EVENTS: Record<string, [string, string]> = {
+  "audit.search": ["Searched the audit log", "info"],
   "auth.login": ["Signed in", "info"],
   "auth.register": ["Created account", "ok"],
   "secret.create": ["Created secret", "ok"],

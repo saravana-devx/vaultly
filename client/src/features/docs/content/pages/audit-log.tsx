@@ -79,8 +79,17 @@ export const auditLog: DocPage = {
             <b key="o">Backups</b>,
             <code key="o2">org.backup, org.restore</code>,
           ],
+          [<b key="l">Audit log</b>, <code key="l2">audit.search</code>],
         ]}
       />
+      <h2>Ask in plain English</h2>
+      <p>
+        When the server has AI turned on, the top of the log has a question box:
+        try <em>who revealed prod secrets last week?</em> Vaultly shows how it
+        understood the question and lists the matching events. Name people by
+        email address. Your question is sent to an AI provider; the log itself
+        is not.
+      </p>
       <Note>
         Revealing or exporting a value is itself an audit event, so the log
         shows not only who changed a secret but who looked at it.

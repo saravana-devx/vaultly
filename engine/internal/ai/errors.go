@@ -8,6 +8,11 @@ import (
 
 var (
 	ErrQuestionTooShort = apperr.Invalid(MsgQuestionTooShort)
+	ErrQueryTooShort    = apperr.Invalid(MsgQueryTooShort)
+	ErrNotAuditAdmin    = apperr.Forbidden(MsgNotAuditAdmin)
+	ErrNotUnderstood    = apperr.Invalid(MsgNotUnderstood)
+	ErrInvalidRange     = apperr.Invalid(MsgInvalidRange)
+	ErrInvalidLimit     = apperr.Invalid(MsgInvalidLimit)
 	// ErrBusy means a provider's rate limit or quota is used up.
 	ErrBusy = apperr.Upstream(MsgBusy)
 )

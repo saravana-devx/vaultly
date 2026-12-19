@@ -82,6 +82,8 @@ func New(d Deps) (*App, error) {
 
 	mailer := mail.New(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom)
 
+	auditReader := audit.NewReader(db, accessSvc, d.PII)
+
 	h := routes.Handlers{
 		User:        user.NewHandler(users),
 		Passkey:     passkey.NewHandler(passkeys),
@@ -95,7 +97,7 @@ func New(d Deps) (*App, error) {
 		Integration: integration.NewHandler(integrations),
 		Dynamic:     dynamic.NewHandler(dyn),
 		Backup:      backup.NewHandler(backup.NewService(backup.NewRepository(db, d.PII), accessSvc, keys, d.PII, d.Audit)),
-		Audit:       audit.NewHandler(audit.NewReader(db, accessSvc, d.PII)),
+		Audit:       audit.NewHandler(auditReader),
 	}
 
 	if cfg.AI.Enabled {
@@ -105,7 +107,8 @@ func New(d Deps) (*App, error) {
 		if err := docs.CheckReady(ctx); err != nil {
 			return nil, err
 		}
-		h.AI = ai.NewHandler(ai.NewService(docs, ai.NewHTTPClient(cfg.AI)))
+		llm := ai.NewHTTPClient(cfg.AI)
+		h.AI = ai.NewHandler(ai.NewService(docs, llm), ai.NewAuditSearch(llm, auditReader, accessSvc, d.Audit))
 	}
 
 	mw := middleware.New(sessions, tokens, newLimiter(cfg, d.Redis), cfg.CORSOrigins).WithStepUp(passkeys)
