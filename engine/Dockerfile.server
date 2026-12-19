@@ -14,7 +14,8 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vaultly ./cmd/vaultly
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vaultly ./cmd/vaultly && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ingest ./cmd/ingest
 
 # Dev only (make dev): air rebuilds and restarts the server on every .go change. The source is
 # bind-mounted over /src by docker-compose.dev.yml, so nothing here is baked in.
@@ -29,7 +30,7 @@ CMD ["air", "-c", ".air.toml"]
 FROM alpine:${ALPINE_VERSION}
 # ca-certificates: TLS to GitHub / Vercel / Railway and any HTTPS webhook. tzdata: correct log times.
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 app
-COPY --from=build /out/server /out/vaultly /usr/local/bin/
+COPY --from=build /out/server /out/vaultly /out/ingest /usr/local/bin/
 USER app
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \

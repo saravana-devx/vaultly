@@ -26,6 +26,12 @@ x-engine-env: &engine-env
   SMTP_PASS: ${SMTP_PASS:-}
   SMTP_FROM: ${SMTP_FROM:-no-reply@vaultly.local}
   WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-true}
+  # Docs assistant: off unless AI_ENABLED=true (then both keys are required)
+  AI_ENABLED: ${AI_ENABLED:-false}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-2}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_CHAT_MODEL: ${GROQ_CHAT_MODEL:-openai/gpt-oss-120b}
 
 x-ratelimiter-env: &ratelimiter-env
   POSTGRES_HOST: ratelimiter-db
@@ -38,7 +44,8 @@ x-ratelimiter-env: &ratelimiter-env
 
 services:
   postgres:
-    image: postgres:16-alpine
+    build: ./deploy/postgres # postgres:16-alpine + pgvector
+    image: vaultly-postgres
     container_name: vaultly-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-vaultly}
@@ -161,6 +168,7 @@ services:
       openbao-bootstrap: { condition: service_started }
     volumes:
       - baotoken:/token:ro
+      - ./docs:/docs:ro # read by `make ingest` only
     ports: ["${API_PORT:-8080}:8080"]
 
   client:

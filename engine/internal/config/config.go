@@ -44,6 +44,8 @@ type Config struct {
 	BaoMount     string
 	BaoKey       string
 	KeyCacheTTL  time.Duration
+
+	AI AI
 }
 
 func Load() (*Config, error) {
@@ -70,6 +72,8 @@ func Load() (*Config, error) {
 		BaoTokenFile: os.Getenv("BAO_TOKEN_FILE"),
 		BaoMount:     get("BAO_TRANSIT_MOUNT", "transit"),
 		BaoKey:       get("BAO_KEY_NAME", "vaultly"),
+
+		AI: LoadAI(),
 	}
 	if b := os.Getenv("KAFKA_BROKERS"); b != "" {
 		c.KafkaBrokers = strings.Split(b, ",")
@@ -99,6 +103,11 @@ func Load() (*Config, error) {
 	}
 	if len(c.JWTSecret) < 32 {
 		return nil, fmt.Errorf("JWT_SECRET is required and must be at least 32 characters")
+	}
+	if c.AI.Enabled {
+		if err := c.AI.Check(); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }

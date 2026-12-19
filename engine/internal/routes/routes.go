@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"vaultly/internal/ai"
 	"vaultly/internal/audit"
 	"vaultly/internal/backup"
 	"vaultly/internal/dynamic"
@@ -37,6 +38,7 @@ type Handlers struct {
 	Dynamic     *dynamic.Handler
 	Backup      *backup.Handler
 	Audit       *audit.Handler
+	AI          *ai.Handler // nil unless AI_ENABLED=true
 }
 
 func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
@@ -50,6 +52,7 @@ func Register(r *gin.Engine, h Handlers, m *middleware.Set) {
 	registerAccount(users, h, m)
 	registerWorkspace(users, h, m)
 	registerProject(users, h, m)
+	ai.RegisterRoutes(users, h.AI, m)
 
 	registerMachine(api, h, m)
 }

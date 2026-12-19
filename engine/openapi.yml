@@ -1,0 +1,3899 @@
+openapi: 3.0.3
+info:
+  title: Vaultly API
+  version: 1.0.0
+  description: |
+    REST API of the Vaultly engine, a self-hosted secrets manager.
+
+    **Envelope.** Every JSON response is `{ "success": boolean, "message": string, "data": any }`.
+    `data` is omitted when there is nothing to return. Errors use the same envelope with
+    `success: false` and a human readable `message`.
+
+    **Authentication.**
+    - Browser and API users send `Authorization: Bearer <access token>` (a short-lived JWT from
+      `/api/auth/login`) or a personal access token (`vpt_...`).
+      The refresh token lives in the httpOnly cookie `vaultly_rt` (path `/api/auth`).
+    - The CLI and CI use service tokens (`vst_...`) on the `/api/v1` routes. A service token is
+      scoped to one environment and one folder path, can carry an IP allowlist and may be read-only.
+
+    **Rate limits.** Limited routes answer `429` with `Retry-After` and set
+    `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (unix seconds).
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8080
+    description: Local development (docker compose)
+tags:
+  - name: Health
+    description: Liveness probe.
+  - name: Auth
+    description: Registration, sign-in (with optional two-factor step), refresh-token rotation and sign-out. The refresh token travels in the httpOnly cookie `vaultly_rt` (path `/api/auth`, SameSite=Strict).
+  - name: Account
+    description: The signed-in user's profile, two-factor authentication and personal access tokens. MFA and personal-token management require a password session; requests authenticated with a personal access token get 403.
+  - name: Workspaces
+    description: Workspaces (organisations) the user belongs to, their dashboard stats and environment slugs.
+  - name: Members
+    description: Workspace membership, roles (admin, developer, viewer) and per-environment role overrides.
+  - name: Invitations
+    description: Email invitations to join a workspace. Admins manage them; the invitee previews and accepts by link token.
+  - name: Audit
+    description: Workspace activity log (admin only).
+  - name: Backup
+    description: Passphrase-sealed export and restore of a workspace's encrypted projects (admin only).
+  - name: Webhooks
+    description: 'Project webhooks (admin only). Vaultly POSTs project audit events to your HTTPS endpoint.
+
+
+      **Delivery request sent by Vaultly** (not an endpoint of this API; OpenAPI 3.0.3 has no `webhooks` key):
+
+
+      `POST <your url>` with headers
+
+      - `Content-Type: application/json`
+
+      - `User-Agent: Vaultly-Webhooks/1`
+
+      - `X-Vaultly-Event`: event name, e.g. `secret.update`
+
+      - `X-Vaultly-Delivery`: event id (uuid); use it to de-duplicate retries
+
+      - `X-Vaultly-Timestamp`: unix seconds when the attempt was made
+
+      - `X-Vaultly-Signature`: `v1=` + hex(HMAC-SHA256(secret, timestamp + "." + raw body)), where `secret` is the `whsec_...` value returned once at creation
+
+
+      Body (schema `WebhookPayload`): `{ "id", "event", "created_at", "project_id", "project", "actor", "actor_type", "resource", "metadata" }`.
+
+
+      Verify by recomputing the HMAC over the exact raw bytes and comparing in constant time; reject old timestamps to stop replays. Respond with any 2xx within 10 seconds. Non-2xx or network errors are retried twice (after 1 s, then 5 s; 3 attempts total); test pings are not retried. Redirects are not followed. Unless private targets are enabled on the server, connections to loopback/private addresses are refused at dial time.
+
+
+      Events match patterns `*`, `<group>.*` or `<group>.<action>` (lowercase, e.g. `secret.*`, `token.create`). Examples: `secret.create`, `secret.update`, `secret.rotate`, `secret.rollback`, `secret.import`, `token.create`, `integration.sync`, `dynamic.lease`, `dynamic.revoke`. `webhook.*` events are never delivered.'
+  - name: Integrations
+    description: Push a project environment's secrets to GitHub Actions, Vercel or Railway, manually or automatically on secret changes. Admin only. Provider tokens are stored encrypted and never returned.
+  - name: Dynamic secrets
+    description: Just-in-time PostgreSQL credentials. A dynamic secret holds an admin connection; each lease creates a temporary role that is dropped on revoke or expiry (a background janitor revokes expired leases). Passwords are returned once at lease time. Management is admin only; leasing needs developer access to the environment, or a service token on `/api/v1`.
+  - name: Projects
+    description: Projects hold environments and secrets. Each project has its own encryption key.
+  - name: Environments
+    description: Environments (dev, staging, prod ...) of a project. An environment can be protected so non-admin changes need approval.
+  - name: Secrets
+    description: Read, write, import, export, compare and version secrets. Values are encrypted at rest and returned only by the reveal, rotate and export routes.
+  - name: Change requests
+    description: Review flow for protected environments. A non-admin write or delete becomes a pending change request that another member approves.
+  - name: Service tokens
+    description: Project service tokens (vst_...) for the CLI and CI, scoped to one environment and folder path.
+  - name: Machine API
+    description: Routes under /api/v1 authenticated with a service token. Limited to 600 requests per minute per token.
+security:
+  - userAuth: []
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      description: Returns `{"status":"ok"}` when the process is up. Public, not under `/api`, and does not use the standard envelope.
+      operationId: healthz
+      security: []
+      responses:
+        '200':
+          description: Service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      description: |
+        Creates a user and a first workspace (named `org_name`, or "<name>'s workspace") with the user as admin,
+        then signs them in. Sets the refresh cookie `vaultly_rt`.
+        Rate limit: 10 per hour per IP.
+      operationId: registerUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountRegisterRequest' }
+      responses:
+        '201':
+          description: Account created. Sets the `vaultly_rt` cookie.
+          headers:
+            Set-Cookie:
+              description: "`vaultly_rt=<refresh token>; Path=/api/auth; HttpOnly; SameSite=Strict` (Secure behind HTTPS)."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountAuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in with email and password
+      description: |
+        Verifies the password. If two-factor sign-in is off, returns an access token and sets the refresh cookie
+        `vaultly_rt`. If it is on, returns a short-lived MFA challenge instead (no cookie, `mfa_required: true`)
+        with the `methods` it can be answered with (`passkey`, `totp`, `recovery_code`); finish with
+        `/api/auth/login/passkey/*`, `/api/auth/login/mfa` or `/api/auth/login/recovery`.
+        Distinguish the two by the presence of `data.mfa_required`.
+        Rate limit: 10 per minute per IP.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountLoginRequest' }
+      responses:
+        '200':
+          description: Signed in, or an MFA challenge is required.
+          headers:
+            Set-Cookie:
+              description: "`vaultly_rt` refresh cookie. Only set when tokens are returned (not for an MFA challenge)."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/AccountAuthResponse'
+                          - $ref: '#/components/schemas/AccountMfaChallenge'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/login/mfa:
+    post:
+      tags: [Auth]
+      summary: Complete a two-factor sign-in
+      description: |
+        Exchanges the challenge from `POST /api/auth/login` plus a 6-digit authenticator code (or a recovery code)
+        for an access token and the refresh cookie. A wrong code answers 401 and the challenge can be retried until it
+        expires ("Sign-in timed out. Enter your password again").
+        Rate limit: 10 per minute per IP.
+      operationId: loginMfa
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountLoginMfaRequest' }
+      responses:
+        '200':
+          description: Signed in. Sets the `vaultly_rt` cookie.
+          headers:
+            Set-Cookie:
+              description: "`vaultly_rt` refresh cookie."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountAuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/login/recovery:
+    post:
+      tags: [Auth]
+      summary: Complete a two-factor sign-in with a recovery code
+      description: |
+        The way back in after losing a passkey device or phone. Each code works once. A wrong code answers 401 and
+        counts against the challenge (5 strikes). Audited as `auth.recovery_code_used`, or `auth.mfa_failed`.
+        Rate limit: 10 per minute per IP.
+      operationId: loginRecovery
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountLoginMfaRequest' }
+      responses:
+        '200':
+          description: Signed in. Sets the `vaultly_rt` cookie; also returns a 5-minute step-up token.
+          headers:
+            Set-Cookie:
+              description: "`vaultly_rt` refresh cookie."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountAuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/login/passkey/begin:
+    post:
+      tags: [Auth]
+      summary: Start the passkey step of sign-in
+      description: |
+        Returns the options for `navigator.credentials.get()` (binary fields base64url-encoded). Each call replaces
+        the previous options for this challenge; they can be answered once, within 5 minutes.
+        Rate limit: 20 per minute per IP (shared with finish).
+      operationId: loginPasskeyBegin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyChallengeRequest' }
+      responses:
+        '200':
+          description: Assertion options.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PasskeyAssertionOptions' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/login/passkey/finish:
+    post:
+      tags: [Auth]
+      summary: Complete a two-factor sign-in with a passkey
+      description: |
+        Verifies the signed answer from `navigator.credentials.get()` and only then issues the session.
+        401 "The passkey could not be verified" (counts against the challenge, audited as `auth.mfa_failed`),
+        401 "The passkey request expired" (call begin again). Rate limit: 20 per minute per IP (shared with begin).
+      operationId: loginPasskeyFinish
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyLoginFinishRequest' }
+      responses:
+        '200':
+          description: Signed in. Sets the `vaultly_rt` cookie; also returns a 5-minute step-up token.
+          headers:
+            Set-Cookie:
+              description: "`vaultly_rt` refresh cookie."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountAuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate the refresh token and get a new access token
+      description: |
+        Reads the `vaultly_rt` cookie (no body), consumes it and issues a new access token and a new refresh cookie.
+        401 "No session" when the cookie is absent; 401 "Session expired" when it is invalid or already used (the cookie is cleared).
+        Rate limit: 60 per minute per IP.
+      operationId: refreshSession
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: Session refreshed. Sets a rotated `vaultly_rt` cookie.
+          headers:
+            Set-Cookie:
+              description: "Rotated `vaultly_rt` refresh cookie."
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountAuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Sign out
+      description: Revokes the refresh token from the `vaultly_rt` cookie (if any) and clears the cookie. Always succeeds, even without a session.
+      operationId: logout
+      security: []
+      responses:
+        '200':
+          description: Signed out. The cookie is cleared (`Max-Age=-1`).
+          headers:
+            Set-Cookie:
+              description: "Expired `vaultly_rt` cookie."
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+  /api/invites/{token}:
+    get:
+      tags: [Invitations]
+      summary: Preview an invitation
+      description: |
+        Public. Lets the invitee see which workspace invited them (with a masked email hint) before signing in,
+        and whether an account already exists for the invited email. `state` is pending, accepted or expired.
+        Rate limit: 30 per minute per IP.
+      operationId: previewInvite
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: Invitation token from the invite link.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Invitation found.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InvitePreview' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/invites/{token}/accept:
+    post:
+      tags: [Invitations]
+      summary: Accept an invitation
+      description: |
+        Adds the signed-in user to the workspace with the invited role and environment roles. The signed-in account's
+        email must match the invited email, otherwise 403 ("This invitation was sent to j***@example.com. Sign in with that account").
+        410 when the invitation was already used or has expired.
+      operationId: acceptInvite
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: Invitation token from the invite link.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Joined the workspace.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InviteAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410':
+          description: The invitation was already used or has expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/me:
+    get:
+      tags: [Account]
+      summary: Get the current user
+      description: Returns the signed-in user's profile. Accepts an access token or a personal access token.
+      operationId: getMe
+      responses:
+        '200':
+          description: Profile fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/me/mfa:
+    get:
+      tags: [Account]
+      summary: Two-factor status
+      description: Whether TOTP two-factor sign-in is enabled, since when, how many recovery codes are left and whether a setup is in progress.
+      operationId: getMfaStatus
+      responses:
+        '200':
+          description: Two-factor status fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountMfaStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/me/mfa/setup:
+    post:
+      tags: [Account]
+      summary: Start two-factor setup
+      description: |
+        Generates a pending TOTP secret and returns it with an otpauth URL and a QR code PNG. Nothing is active until
+        `POST /api/me/mfa/enable` confirms a code. Password session required (403 for personal access tokens);
+        409 if two-factor is already on.
+      operationId: setupMfa
+      responses:
+        '200':
+          description: Setup material for an authenticator app.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountMfaSetup' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/me/mfa/enable:
+    post:
+      tags: [Account]
+      summary: Confirm and enable two-factor
+      description: |
+        Verifies a code against the pending secret, turns two-factor sign-in on and returns one-time recovery codes
+        (shown only here). 400 "Start setup first" if no setup is pending; 401 "That code is not valid"; 409 if already on;
+        403 for personal access tokens.
+      operationId: enableMfa
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountMfaCodeRequest' }
+      responses:
+        '200':
+          description: Two-factor is on.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountRecoveryCodes' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/me/mfa/disable:
+    post:
+      tags: [Account]
+      summary: Disable two-factor
+      description: |
+        Requires both the account password and a current code (authenticator or recovery code). 401 "Wrong password"
+        or "That code is not valid"; 400 if two-factor is not on; 403 for personal access tokens.
+      operationId: disableMfa
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountMfaDisableRequest' }
+      responses:
+        '200':
+          description: Two-factor is off.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/me/mfa/recovery-codes:
+    post:
+      tags: [Account]
+      summary: Regenerate recovery codes
+      description: Verifies a current code, then replaces all recovery codes; the old ones stop working. 400 if two-factor is not on; 403 for personal access tokens.
+      operationId: regenerateRecoveryCodes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountMfaCodeRequest' }
+      responses:
+        '200':
+          description: New recovery codes.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountRecoveryCodes' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/me/passkeys:
+    get:
+      tags: [Account]
+      summary: List your passkeys
+      operationId: listPasskeys
+      responses:
+        '200':
+          description: Your passkeys, oldest first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Passkey' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/me/passkeys/register/begin:
+    post:
+      tags: [Account]
+      summary: Start adding a passkey
+      description: |
+        Returns the options for `navigator.credentials.create()`. Once the account has a passkey this needs a
+        step-up token (`X-Step-Up`). Not available to personal access tokens. Rate limit: 20 per minute per user.
+      operationId: passkeyRegisterBegin
+      parameters:
+        - $ref: '#/components/parameters/StepUp'
+      responses:
+        '200':
+          description: Creation options.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PasskeyCreationOptions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            Step-up required: the user has a passkey and sent no valid `X-Step-Up` token. The response carries
+            `X-Step-Up: required`; get a token from `/api/me/step-up/finish` (or `/code`) and retry.
+          headers:
+            X-Step-Up:
+              schema: { type: string, enum: [required] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/me/passkeys/register/finish:
+    post:
+      tags: [Account]
+      summary: Finish adding a passkey
+      description: |
+        Verifies the browser's answer and stores the public key. If the account had no unused recovery codes,
+        10 are created and returned once. Audited as `auth.passkey_added`.
+      operationId: passkeyRegisterFinish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyRegisterFinishRequest' }
+      responses:
+        '201':
+          description: Passkey added.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PasskeyAdded' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/me/passkeys/{id}:
+    delete:
+      tags: [Account]
+      summary: Remove a passkey
+      description: |
+        Needs a step-up token. The last passkey can only go while the account keeps another second factor
+        (authenticator app or unused recovery codes): otherwise 409. Audited as `auth.passkey_removed`.
+      operationId: deletePasskey
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/StepUp'
+      responses:
+        '200': { description: Passkey removed. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            Step-up required: the user has a passkey and sent no valid `X-Step-Up` token. The response carries
+            `X-Step-Up: required`; get a token from `/api/me/step-up/finish` (or `/code`) and retry.
+          headers:
+            X-Step-Up:
+              schema: { type: string, enum: [required] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/me/passkeys/recovery-codes:
+    post:
+      tags: [Account]
+      summary: Create new recovery codes (passkey accounts)
+      description: For accounts without an authenticator app. Needs a step-up token; the old codes stop working.
+      operationId: passkeyRecoveryCodes
+      parameters:
+        - $ref: '#/components/parameters/StepUp'
+      responses:
+        '200':
+          description: The new codes, shown once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountRecoveryCodes' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            Step-up required: the user has a passkey and sent no valid `X-Step-Up` token. The response carries
+            `X-Step-Up: required`; get a token from `/api/me/step-up/finish` (or `/code`) and retry.
+          headers:
+            X-Step-Up:
+              schema: { type: string, enum: [required] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+  /api/me/step-up/begin:
+    post:
+      tags: [Account]
+      summary: Start a step-up check with a passkey
+      description: Options for `navigator.credentials.get()`. Rate limit 20 per minute per user (shared with finish).
+      operationId: stepUpBegin
+      responses:
+        '200':
+          description: Assertion options.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PasskeyAssertionOptions' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/me/step-up/finish:
+    post:
+      tags: [Account]
+      summary: Finish a step-up check with a passkey
+      description: Returns a token to send as `X-Step-Up` for 5 minutes. A refused passkey is audited as `auth.mfa_failed`.
+      operationId: stepUpFinish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyAssertionRequest' }
+      responses:
+        '200':
+          description: Verified.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StepUpToken' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/me/step-up/code:
+    post:
+      tags: [Account]
+      summary: Step-up check with an authenticator-app or recovery code
+      description: The fallback when the passkey's device is not at hand. Rate limit 10 per minute per user.
+      operationId: stepUpCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountMfaCodeRequest' }
+      responses:
+        '200':
+          description: Verified.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StepUpToken' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/me/tokens:
+    get:
+      tags: [Account]
+      summary: List personal access tokens
+      description: Lists the caller's personal access tokens (prefix only, never the secret).
+      operationId: listPersonalTokens
+      responses:
+        '200':
+          description: Personal tokens fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AccountPersonalToken' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Account]
+      summary: Create a personal access token
+      description: |
+        Creates a `vpt_...` token that acts as the user on `/api/*` routes. The raw token is returned once.
+        Requires a password session (403 when called with a personal access token). `expire_days` of 0 means no expiry.
+      operationId: createPersonalToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountPersonalTokenRequest' }
+      responses:
+        '201':
+          description: Token created. Copy `token` now.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AccountPersonalTokenIssued' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/me/tokens/{tid}:
+    delete:
+      tags: [Account]
+      summary: Revoke a personal access token
+      description: Revokes one of the caller's own tokens. Requires a password session (403 for personal access tokens); 404 if it is not theirs.
+      operationId: revokePersonalToken
+      parameters:
+        - name: tid
+          in: path
+          required: true
+          description: Personal token id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Token revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/orgs:
+    get:
+      tags: [Workspaces]
+      summary: List my workspaces
+      description: Workspaces the caller belongs to, with the caller's role in each.
+      operationId: listOrgs
+      responses:
+        '200':
+          description: Workspaces fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Org' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Workspaces]
+      summary: Create a workspace
+      description: Creates a workspace; the caller becomes its admin.
+      operationId: createOrg
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, example: Acme Platform }
+      responses:
+        '201':
+          description: Workspace created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Org' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/orgs/{org}/stats:
+    get:
+      tags: [Workspaces]
+      summary: Workspace overview
+      description: |
+        Dashboard numbers. Any member gets counts and 14-day activity. Admins additionally get `recent`
+        events, `pending_invites` and the `attention` list (service tokens and secrets that are expiring, expired or unused).
+      operationId: getOrgStats
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Overview fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrgStats' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/orgs/{org}/env-slugs:
+    get:
+      tags: [Workspaces]
+      summary: List environment slugs in the workspace
+      description: Distinct environment slugs used across the workspace's projects. Any member.
+      operationId: listEnvSlugs
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Environments fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { type: string }
+                        example: [dev, staging, prod]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/orgs/{org}/audit:
+    get:
+      tags: [Audit]
+      summary: List audit events
+      description: |
+        Admin only. Newest first, keyset paginated: pass the previous page's `next` as `before`. Invalid
+        `before`, `project_id` or `kind` values are ignored rather than rejected. Up to 50 events per page.
+      operationId: listAuditEvents
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: before
+          in: query
+          required: false
+          description: Cursor from the previous page's `next` (`<RFC3339 timestamp>~<event id>`). Omit for the first page.
+          schema: { type: string, example: '2026-03-02T10:15:04.123456789Z~3f0a6a1c-1b7e-4a39-9d52-4b1f6f4f6a10' }
+        - name: project_id
+          in: query
+          required: false
+          description: Only events of this project.
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: query
+          required: false
+          description: Action prefix, letters and underscores only (max 32), matching `<kind>.*`, e.g. `secret`, `member`, `token`, `auth`.
+          schema: { type: string, pattern: '^[a-z_]{1,32}$', example: secret }
+      responses:
+        '200':
+          description: Activity fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AuditPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/orgs/{org}/members:
+    get:
+      tags: [Members]
+      summary: List members
+      description: Any member can list. Includes each member's per-environment role overrides.
+      operationId: listMembers
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Members fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Member' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Members]
+      summary: Add an existing user as a member
+      description: Admin only. Adds an account that already exists (looked up by email). Use invitations for people without an account. 404 "No user with that email..." if unknown; 409 if already a member.
+      operationId: addMember
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, example: dev@example.com }
+                role: { type: string, enum: [admin, developer, viewer] }
+      responses:
+        '201':
+          description: Member added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/orgs/{org}/members/{uid}:
+    patch:
+      tags: [Members]
+      summary: Change a member's role
+      description: Admin only. Demoting the last admin fails with 409 "A workspace needs at least one admin".
+      operationId: updateMemberRole
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: uid
+          in: path
+          required: true
+          description: Member (user) id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [admin, developer, viewer] }
+      responses:
+        '200':
+          description: Role updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Members]
+      summary: Remove a member
+      description: Admins can remove anyone; any member can remove themselves (leave). Removing the last admin fails with 409.
+      operationId: removeMember
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: uid
+          in: path
+          required: true
+          description: Member (user) id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Member removed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/orgs/{org}/members/{uid}/env-roles:
+    get:
+      tags: [Members]
+      summary: Get a member's environment role overrides
+      description: Admin only. Map of environment slug to `none`, `viewer` or `developer`; environments not listed inherit the workspace role.
+      operationId: getMemberEnvRoles
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: uid
+          in: path
+          required: true
+          description: Member (user) id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Environment access fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MemberEnvRoles' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Members]
+      summary: Replace a member's environment role overrides
+      description: |
+        Admin only. Replaces all overrides. Keys must be environment slugs; values `none`, `viewer`, `developer`
+        or `inherit` (removes the override). Anything else answers 400 "Roles must be none, viewer, developer or inherit".
+      operationId: putMemberEnvRoles
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: uid
+          in: path
+          required: true
+          description: Member (user) id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: object
+                  additionalProperties: { type: string, enum: [none, viewer, developer, inherit] }
+                  example: { prod: viewer, staging: inherit }
+      responses:
+        '200':
+          description: Environment access updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/orgs/{org}/invites:
+    get:
+      tags: [Invitations]
+      summary: List pending invitations
+      description: Admin only. Includes expired ones (flagged `expired`).
+      operationId: listInvites
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Invitations fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Invite' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Invitations]
+      summary: Invite someone by email
+      description: |
+        Admin only. Creates an invitation, emails the link and also returns it (the link is shown only here).
+        Optional `env_roles` pre-sets per-environment overrides applied on acceptance (`none`, `viewer` or `developer`).
+        409 if the email already belongs to a member.
+      operationId: createInvite
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, example: new.hire@example.com }
+                role: { type: string, enum: [admin, developer, viewer] }
+                env_roles:
+                  type: object
+                  additionalProperties: { type: string, enum: [none, viewer, developer] }
+                  example: { prod: none }
+      responses:
+        '201':
+          description: Invitation sent.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InviteCreated' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/orgs/{org}/invites/{iid}:
+    delete:
+      tags: [Invitations]
+      summary: Revoke an invitation
+      description: Admin only.
+      operationId: revokeInvite
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: iid
+          in: path
+          required: true
+          description: Invitation id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Invitation revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/orgs/{org}/backup:
+    post:
+      tags: [Backup]
+      summary: Download an encrypted workspace backup
+      description: |
+        Admin only. Exports every project (secrets stay as ciphertext) and seals the file with the passphrase
+        (scrypt + AES-256-GCM, format `VLTYBK1`). Service tokens, webhooks and integration credentials are not included.
+        The response is a binary download, not a JSON envelope; filename `vaultly-backup-YYYY-MM-DD.vbk` in `Content-Disposition`.
+        Restoring needs the same instance MASTER_KEY.
+        Rate limit: 5 per hour per user.
+      operationId: createBackup
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              properties:
+                passphrase: { type: string, minLength: 12, format: password, example: correct horse battery staple }
+      responses:
+        '200':
+          description: The sealed backup file.
+          headers:
+            Content-Disposition:
+              description: 'attachment; filename="vaultly-backup-2026-03-02.vbk"'
+              schema: { type: string }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/orgs/{org}/restore:
+    post:
+      tags: [Backup]
+      summary: Restore a workspace backup
+      description: |
+        Admin only. Multipart upload (max 64 MiB) of a `.vbk` file plus its passphrase. Projects are re-created under
+        their original ids; existing projects are never overwritten and are reported in `skipped`, as are projects sealed
+        with a different MASTER_KEY or whose restore was rolled back. 400 on a missing file, wrong passphrase, corrupted
+        file or unsupported format.
+        Rate limit: 5 per hour per user.
+      operationId: restoreBackup
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, passphrase]
+              properties:
+                file: { type: string, format: binary, description: 'The backup file from POST /api/orgs/{org}/backup.' }
+                passphrase: { type: string, format: password, description: Passphrase the backup was sealed with. }
+      responses:
+        '200':
+          description: Backup restored (possibly partially; check `skipped`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BackupRestoreResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/webhooks:
+    get:
+      tags:
+      - Webhooks
+      summary: List webhooks
+      description: Lists the project's webhooks, newest first, with the outcome of the latest delivery. The signing secret is never returned here. Requires the project **admin** role (or higher).
+      operationId: listWebhooks
+      parameters:
+      - &id001
+        $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Webhooks fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Webhook'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Webhooks
+      summary: Create a webhook
+      description: 'Registers an endpoint that receives project events. Requires the project **admin** role (or higher).
+
+
+        The response contains the **signing secret** (`whsec_...`). It is shown **only once**; Vaultly stores it encrypted and never returns it again. Use it to verify the `X-Vaultly-Signature` header of deliveries.
+
+
+        The URL must be http(s) and, unless the server allows private targets, must not be localhost or a loopback/private/link-local IP (400 `Private and loopback addresses are not allowed`). Omitting or emptying `events` subscribes to `*`.'
+      operationId: createWebhook
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWebhookRequest'
+      responses:
+        '201':
+          description: Webhook created. Copy the signing secret now, it will not be shown again
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/WebhookCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/webhooks/{wid}:
+    patch:
+      tags:
+      - Webhooks
+      summary: Update a webhook
+      description: 'Partial update: only the fields present are changed. A blank `name` is ignored. The signing secret cannot be rotated or changed. Requires the project **admin** role (or higher). Responds with no `data`.'
+      operationId: updateWebhook
+      parameters:
+      - *id001
+      - &id002
+        name: wid
+        in: path
+        required: true
+        description: Webhook id.
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookRequest'
+      responses:
+        '200':
+          description: Webhook updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Webhooks
+      summary: Delete a webhook
+      description: Deletes the webhook and its delivery history. Requires the project **admin** role (or higher).
+      operationId: deleteWebhook
+      parameters:
+      - *id001
+      - *id002
+      responses:
+        '200':
+          description: Webhook deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/webhooks/{wid}/test:
+    post:
+      tags:
+      - Webhooks
+      summary: Send a test event
+      description: Synchronously delivers a `webhook.test` ping (resource `ping`) to the endpoint, signed like a real delivery, with a single attempt (no retries). The HTTP result is reported in `data`; a failing endpoint still yields 200 with `status`/`error` describing the failure. The attempt is recorded in the delivery history. Requires the project **admin** role (or higher). Rate limited to 20 requests per minute per user.
+      operationId: testWebhook
+      parameters:
+      - *id001
+      - *id002
+      responses:
+        '200':
+          description: Test event sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/WebhookTestResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/projects/{pid}/webhooks/{wid}/deliveries:
+    get:
+      tags:
+      - Webhooks
+      summary: List recent deliveries
+      description: Returns the 30 most recent delivery attempts of the webhook, newest first (the server keeps the last 100). Requires the project **admin** role (or higher).
+      operationId: listWebhookDeliveries
+      parameters:
+      - *id001
+      - *id002
+      responses:
+        '200':
+          description: Deliveries fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/WebhookDelivery'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/integrations:
+    get:
+      tags:
+      - Integrations
+      summary: List integrations
+      description: Lists the project's integrations. `config` contains only the non-secret provider fields (tokens are never returned). Requires the project **admin** role (or higher).
+      operationId: listIntegrations
+      parameters:
+      - *id001
+      responses:
+        '200':
+          description: Integrations fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Integration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Integrations
+      summary: Connect an integration
+      description: 'Connects the project to a secret store (GitHub Actions secrets, Vercel environment variables or Railway variables) that receives the resolved secrets of one environment path. The provider `config` is validated and then stored encrypted; the provider token is write-only. With `auto_sync`, secret writes (create, update, rotate, rollback, import) trigger a debounced push (about 3 s) to the provider; deletions are not propagated. Requires the project **admin** role (or higher).
+
+
+        Provider `config` fields (all string values):
+
+        - `github`: `token` (required), `repo` (required, `owner/name`), `environment` (optional GitHub environment).
+
+        - `vercel`: `token` (required), `project_id` (required), `team_id` (optional), `target` (optional, comma separated of `production`, `preview`, `development`; default `production`).
+
+        - `railway`: `token` (required), `project_id` (required), `environment_id` (required), `service_id` (optional).'
+      operationId: createIntegration
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateIntegrationRequest'
+      responses:
+        '201':
+          description: Integration connected
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/IdOnly'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/integrations/{iid}:
+    patch:
+      tags:
+      - Integrations
+      summary: Toggle auto-sync
+      description: Only `auto_sync` can be changed. Requires the project **admin** role (or higher). Responds with no `data`.
+      operationId: updateIntegration
+      parameters:
+      - *id001
+      - &id003
+        name: iid
+        in: path
+        required: true
+        description: Integration id.
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateIntegrationRequest'
+      responses:
+        '200':
+          description: Integration updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Integrations
+      summary: Remove an integration
+      description: Removes the integration. Secrets already pushed to the provider are left in place. Requires the project **admin** role (or higher).
+      operationId: deleteIntegration
+      parameters:
+      - *id001
+      - *id003
+      responses:
+        '200':
+          description: Integration removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/integrations/{iid}/sync:
+    post:
+      tags:
+      - Integrations
+      summary: Push secrets now
+      description: 'Immediately pushes the resolved secrets of the integration''s environment and path to the provider (up to 90 s). The outcome is stored on the integration (`last_status`, `last_error`) and audited. Secrets whose names the provider rejects are listed in `skipped` (for GitHub: names that are not valid after upper-casing or that start with `GITHUB_`). Requires the project **admin** role (or higher). Rate limited to 20 requests per minute per user.'
+      operationId: syncIntegration
+      parameters:
+      - *id001
+      - *id003
+      responses:
+        '200':
+          description: Secrets pushed to the provider
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/IntegrationSyncResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          description: The provider rejected the push; the message carries the provider's error.
+          content: &id005
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/projects/{pid}/dynamic:
+    get:
+      tags:
+      - Dynamic secrets
+      summary: List dynamic secrets
+      description: Lists dynamic secret definitions with their non-sensitive target (host, database, admin user) and number of active leases. The admin URL password is never returned. Requires the project **admin** role (or higher).
+      operationId: listDynamicSecrets
+      parameters:
+      - *id001
+      responses:
+        '200':
+          description: Dynamic secrets fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DynamicSecret'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Dynamic secrets
+      summary: Create a dynamic secret
+      description: 'Defines a PostgreSQL dynamic secret. Vaultly connects with `admin_url` (10 s timeout) to verify it, and the admin role must have CREATEROLE (or be superuser). The URL is stored encrypted. Each lease creates a short-lived login role `v_<16 chars>` with `VALID UNTIL` set to the expiry, runs the `grants`, and drops the role on revoke or expiry.
+
+
+        The `name` is slugified and must be unique within the environment (409). TTL rules: both default to 3600 (default) and 86400 (max) when 0/omitted; each must satisfy `default_ttl_s >= 60`, `max_ttl_s >= default_ttl_s` and `max_ttl_s <= 2592000` (30 days), otherwise 400. Requires the project **admin** role (or higher).'
+      operationId: createDynamicSecret
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDynamicSecretRequest'
+      responses:
+        '201':
+          description: Dynamic secret created
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/IdOnly'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/projects/{pid}/dynamic/{did}:
+    delete:
+      tags:
+      - Dynamic secrets
+      summary: Delete a dynamic secret
+      description: Revokes every live lease (dropping the database roles) and then deletes the definition. Requires the project **admin** role (or higher).
+      operationId: deleteDynamicSecret
+      parameters:
+      - *id001
+      - &id004
+        name: did
+        in: path
+        required: true
+        description: Dynamic secret id.
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Dynamic secret deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/dynamic/{did}/lease:
+    post:
+      tags:
+      - Dynamic secrets
+      summary: Issue credentials (lease)
+      description: Creates a database role and returns its credentials. Requires project access and the **developer** role on the dynamic secret's environment. The **password is returned only once** (`Credentials issued. Copy the password now, it will not be shown again`); Vaultly does not store it. The body is optional. `ttl_seconds` is clamped to between 60 and the secret's `max_ttl_s`; 0 or omitted uses `default_ttl_s`. Rate limited to 30 requests per minute per user.
+      operationId: createLease
+      parameters:
+      - *id001
+      - *id004
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaseRequest'
+      responses:
+        '201':
+          description: Credentials issued. Copy the password now, it will not be shown again
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/LeaseCredentials'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          description: The database refused to create the role (message starts with `could not create credentials`).
+          content: *id005
+  /api/projects/{pid}/dynamic/{did}/leases:
+    get:
+      tags:
+      - Dynamic secrets
+      summary: List leases
+      description: Returns the 30 most recent leases of the dynamic secret, newest first. Passwords are never included. Requires the project **admin** role (or higher).
+      operationId: listLeases
+      parameters:
+      - *id001
+      - *id004
+      responses:
+        '200':
+          description: Leases fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Lease'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/projects/{pid}/dynamic/{did}/leases/{lid}:
+    delete:
+      tags:
+      - Dynamic secrets
+      summary: Revoke a lease
+      description: Terminates the role's sessions and drops the database role immediately. A lease that is already revoked or expired (not live) or belongs to another project yields 404. Requires the project **admin** role (or higher).
+      operationId: revokeLease
+      parameters:
+      - *id001
+      - *id004
+      - name: lid
+        in: path
+        required: true
+        description: Lease id.
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Credentials revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: The database could not drop the role; the lease records `revoke_error`.
+          content: *id005
+  /api/v1/dynamic/{name}/lease:
+    post:
+      tags:
+      - Dynamic secrets
+      summary: Issue credentials with a service token
+      description: Machine endpoint for CI and the CLI. Authenticated with a service token (`vst_...`); the dynamic secret is looked up **by name inside the token's own environment** (404 `Dynamic secret not found in this token's environment` otherwise). TTL handling and the response are the same as the user lease route; the **password is returned only once**. Rate limited to 60 requests per minute per token (plus the general 600 per minute service token limit).
+      operationId: createLeaseWithToken
+      parameters:
+      - name: name
+        in: path
+        required: true
+        description: Slug name of the dynamic secret.
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaseRequest'
+      security:
+      - serviceAuth: []
+      responses:
+        '201':
+          description: Credentials issued. Copy the password now, it will not be shown again
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/LeaseCredentials'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          description: The database refused to create the role.
+          content: *id005
+  /api/orgs/{org}/projects:
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      summary: List projects in a workspace
+      description: |
+        Returns every project of the workspace with its environments, secret count and last activity,
+        sorted by name (case-insensitive). Requires at least the viewer role in the workspace.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Projects fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ProjectSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [Projects]
+      operationId: createProject
+      summary: Create a project
+      description: |
+        Creates a project with a fresh encryption key and the default environments
+        `dev`, `staging` and `prod`. Requires the admin role in the workspace.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 80, description: 'Project name (trimmed, must not be blank).' }
+      responses:
+        '201':
+          description: Project created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ProjectCreated' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}:
+    get:
+      tags: [Projects]
+      operationId: getProject
+      summary: Get a project
+      description: |
+        Returns the project, the caller's effective role and its environments. Non-admins only see
+        environments they can read. Requires viewer access to the project.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ProjectDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [Projects]
+      operationId: deleteProject
+      summary: Delete a project
+      description: |
+        Permanently deletes the project with all its environments, secrets and versions, revokes
+        its live dynamic-secret leases and discards its encryption key. Requires the admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project deleted (no `data`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/environments:
+    post:
+      tags: [Environments]
+      operationId: createEnvironment
+      summary: Add an environment
+      description: |
+        Adds an environment. If `slug` is empty it is derived from `name`. The slug must be 1 to 32
+        characters after normalisation. Requires the project admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: 'Display name (trimmed, must not be blank).' }
+                slug: { type: string, maxLength: 32, description: URL-safe identifier; derived from name when omitted. }
+      responses:
+        '201':
+          description: Environment added.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Environment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/environments/{eid}:
+    patch:
+      tags: [Environments]
+      operationId: setEnvironmentProtection
+      summary: Protect or unprotect an environment
+      description: |
+        Turns change approval on or off. In a protected environment, writes and deletes by
+        non-admins become change requests, and bulk operations (import, rollback, rotate) are
+        refused for them. Admins keep writing directly. Requires the project admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: eid
+          in: path
+          required: true
+          description: Environment id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [protected]
+              properties:
+                protected: { type: boolean }
+      responses:
+        '200':
+          description: Protection updated (no `data`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [Environments]
+      operationId: deleteEnvironment
+      summary: Delete an environment
+      description: |
+        Deletes the environment with its secrets and revokes its live dynamic-secret leases.
+        Requires the project admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: eid
+          in: path
+          required: true
+          description: Environment id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Environment deleted (no `data`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets:
+    get:
+      tags: [Secrets]
+      operationId: listSecrets
+      summary: List secrets in a folder
+      description: |
+        Lists the secrets at exactly `path` plus the names of sub-folders. Values are not included;
+        use the reveal route to read one. Requires viewer access to the environment.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: env
+          in: query
+          required: true
+          description: Environment slug.
+          schema: { type: string }
+        - name: path
+          in: query
+          description: Folder path. Defaults to the root.
+          schema: { type: string, default: / }
+        - name: tag
+          in: query
+          description: Only secrets carrying this tag (case-insensitive).
+          schema: { type: string }
+      responses:
+        '200':
+          description: Secrets fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SecretListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    put:
+      tags: [Secrets]
+      operationId: putSecret
+      summary: Create or update a secret
+      description: |
+        Upserts one secret (each update creates a new version). Requires the developer role in the
+        environment. If the environment is protected and the caller is not an admin, nothing is
+        written: a pending change request is opened and the route answers `202` with
+        `data.change_request`. Admins always write directly (`200`, `data` is the secret).
+        Keys match `^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`, values are at most 64 KiB, up to 10 tags
+        (lowercase letters, digits, `-`, `_`, 32 chars each). Tags and expiry are not carried by a
+        change request.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env, key]
+              properties:
+                env: { type: string, description: Environment slug. }
+                path: { type: string, default: /, description: Folder path. }
+                key: { type: string, maxLength: 128, pattern: '^[A-Za-z_][A-Za-z0-9_.-]{0,127}$' }
+                value:
+                  type: string
+                  maxLength: 65536
+                  description: Secret value. May contain references such as `${KEY}`, `${/path/KEY}` or `${env:/path/KEY}`.
+                comment: { type: string }
+                tags:
+                  type: array
+                  maxItems: 10
+                  nullable: true
+                  items: { type: string }
+                  description: Replaces the tags when present; omit to leave them unchanged.
+                expires_at: { type: string, format: date-time, nullable: true, description: Must be in the future. }
+                clear_expiry: { type: boolean, description: Remove an existing expiry. }
+      responses:
+        '200':
+          description: Secret saved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Secret' }
+        '202':
+          description: The environment is protected; a change request was opened instead of writing.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          change_request: { $ref: '#/components/schemas/ChangeRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: There is already an open change request for this secret.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/search:
+    get:
+      tags: [Secrets]
+      operationId: searchSecrets
+      summary: Search secrets by key
+      description: |
+        Case-insensitive search across all environments the caller can read (or one, with `env`).
+        A query shorter than 2 characters returns an empty result. Values are not returned.
+        Requires viewer access to the project.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: q
+          in: query
+          description: Search text (at least 2 characters).
+          schema: { type: string, minLength: 2 }
+        - name: env
+          in: query
+          description: Restrict to one environment slug.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Search finished.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          results:
+                            type: array
+                            items: { $ref: '#/components/schemas/Secret' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/import:
+    post:
+      tags: [Secrets]
+      operationId: importSecrets
+      summary: Import secrets from dotenv text
+      description: |
+        Parses dotenv text (`KEY=VALUE` lines, `export ` prefix, `#` comments, quoted values with
+        escapes) inside a JSON body and upserts each pair at `path` (existing comments are kept).
+        Invalid keys and oversize values are counted as skipped. Requires the developer role.
+        Refused with `403` for non-admins on a protected environment, because bulk writes cannot be
+        reviewed: use `PUT /secrets` so each change becomes a change request. Returns `400` when no
+        pairs are found.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env, content]
+              properties:
+                env: { type: string, description: Environment slug. }
+                path: { type: string, default: / }
+                content: { type: string, description: Contents of a .env file. }
+      responses:
+        '200':
+          description: Import finished.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          created: { type: integer }
+                          updated: { type: integer }
+                          skipped: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/export:
+    get:
+      tags: [Secrets]
+      operationId: exportSecrets
+      summary: Export decrypted secrets
+      description: |
+        Decrypts the live (non-expired) secrets at `path` and returns them. With `format=json`
+        (default) the body is the usual envelope with `data.secrets` as a key to value map. With
+        `format=dotenv` or `format=shell` the body is plain text (`text/plain`), not an envelope,
+        ready for shells and CI. Deeper paths win on key collisions when `recursive=true`. Audited.
+        Requires viewer access to the environment. Rate limit: 10 requests per minute per user.
+      parameters:
+        - $ref: '#/components/parameters/StepUp'
+        - $ref: '#/components/parameters/ProjectId'
+        - name: env
+          in: query
+          required: true
+          description: Environment slug.
+          schema: { type: string }
+        - name: path
+          in: query
+          schema: { type: string, default: / }
+        - name: recursive
+          in: query
+          description: Include sub-folders.
+          schema: { type: boolean, default: false }
+        - name: resolve
+          in: query
+          description: Expand `${...}` references (anything except `false` expands).
+          schema: { type: boolean, default: true }
+        - name: format
+          in: query
+          description: Output format. Unknown values behave as `json`.
+          schema: { type: string, enum: [json, dotenv, shell], default: json }
+      responses:
+        '200':
+          description: Secrets exported.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MachineSecrets' }
+            text/plain:
+              schema: { type: string, example: "DATABASE_URL=postgres://...\nAPI_KEY=abc123\n" }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/compare:
+    get:
+      tags: [Secrets]
+      operationId: compareEnvironments
+      summary: Compare environments
+      description: |
+        Lines up secrets across environments under `path` (recursively) and reports each key as
+        `same`, `differs` or `missing` (absent in at least one compared environment). Values are
+        never returned: equal values share a variant number. Needs at least two readable
+        environments. Requires viewer access. Rate limit: 20 requests per minute per user.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: envs
+          in: query
+          description: Comma-separated environment slugs. Defaults to every environment the caller can read.
+          schema: { type: string, example: 'dev,prod' }
+        - name: path
+          in: query
+          schema: { type: string, default: / }
+      responses:
+        '200':
+          description: Environments compared.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SecretCompare' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/{sid}:
+    get:
+      tags: [Secrets]
+      operationId: revealSecret
+      summary: Reveal a secret
+      description: |
+        Returns the secret with its decrypted `value`, and `resolved` (references expanded) when the
+        value contains `${...}`. Audited as `secret.read`. Requires viewer access to the
+        environment. Rate limit: 60 requests per minute per user.
+      parameters:
+        - $ref: '#/components/parameters/StepUp'
+        - $ref: '#/components/parameters/ProjectId'
+        - name: sid
+          in: path
+          required: true
+          description: Secret id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Secret fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Secret' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      tags: [Secrets]
+      operationId: deleteSecret
+      summary: Delete a secret
+      description: |
+        Deletes the secret and its versions. Requires the developer role. On a protected
+        environment a non-admin gets `202` and a pending `delete` change request instead. Admins
+        delete directly (`200`, no `data`).
+      parameters:
+        - $ref: '#/components/parameters/StepUp'
+        - $ref: '#/components/parameters/ProjectId'
+        - name: sid
+          in: path
+          required: true
+          description: Secret id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Secret deleted (no `data`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '202':
+          description: The environment is protected; a delete change request was opened.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          change_request: { $ref: '#/components/schemas/ChangeRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/{sid}/versions:
+    get:
+      tags: [Secrets]
+      operationId: listSecretVersions
+      summary: List secret versions
+      description: Version history (metadata only, no values). Requires viewer access to the environment.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: sid
+          in: path
+          required: true
+          description: Secret id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Versions fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/SecretVersion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/{sid}/rollback:
+    post:
+      tags: [Secrets]
+      operationId: rollbackSecret
+      summary: Roll a secret back to an earlier version
+      description: |
+        Writes the value of an earlier version as a new version (action `rollback`). Requires the
+        developer role. Refused with `403` for non-admins on a protected environment.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: sid
+          in: path
+          required: true
+          description: Secret id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Secret restored to the selected version.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Secret' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/secrets/{sid}/rotate:
+    post:
+      tags: [Secrets]
+      operationId: rotateSecret
+      summary: Rotate a secret to a random value
+      description: |
+        Replaces the value with a new random string (action `rotate`) and returns it once in
+        `data.value`. Requires the developer role. Refused with `403` for non-admins on a protected
+        environment. The body is optional; a `length` outside 16..256 falls back to 32.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: sid
+          in: path
+          required: true
+          description: Secret id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                length: { type: integer, minimum: 16, maximum: 256, default: 32 }
+      responses:
+        '200':
+          description: Secret rotated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Secret' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/changes:
+    get:
+      tags: [Change requests]
+      operationId: listChangeRequests
+      summary: List change requests
+      description: |
+        Lists change requests of environments the caller can read, without values. Requires viewer
+        access to the project.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: status
+          in: query
+          description: Filter by status; unknown values answer 400.
+          schema: { type: string, enum: [pending, applied, rejected, cancelled] }
+      responses:
+        '200':
+          description: Change requests fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ChangeRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/changes/{cid}:
+    get:
+      tags: [Change requests]
+      operationId: getChangeRequest
+      summary: Get a change request with values
+      description: |
+        Returns the request with the proposed and current plaintext values so a reviewer can compare
+        them. Opening one is audited (`change.view`). Requires viewer access to the environment.
+        Rate limit: 60 requests per minute per user.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: cid
+          in: path
+          required: true
+          description: Change request id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Change request fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ChangeRequestDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/changes/{cid}/approve:
+    post:
+      tags: [Change requests]
+      operationId: approveChangeRequest
+      summary: Approve and apply a change request
+      description: |
+        Applies a pending request. The reviewer needs the developer role in the environment and must
+        not be the author (`403`). The write is conditional on the version the author saw: if the
+        secret changed since, the answer is `409` and the author must open a new request. Already
+        decided requests answer `409`. The body is optional.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: cid
+          in: path
+          required: true
+          description: Change request id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeDecision' }
+      responses:
+        '200':
+          description: Change approved and applied.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ChangeRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/changes/{cid}/reject:
+    post:
+      tags: [Change requests]
+      operationId: rejectChangeRequest
+      summary: Reject a change request
+      description: |
+        Rejects a pending request. The reviewer needs the developer role in the environment and must
+        not be the author (`403`; authors cancel instead). Requests already decided answer `409`.
+        The body is optional.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: cid
+          in: path
+          required: true
+          description: Change request id.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeDecision' }
+      responses:
+        '200':
+          description: Change rejected.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ChangeRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/changes/{cid}/cancel:
+    post:
+      tags: [Change requests]
+      operationId: cancelChangeRequest
+      summary: Cancel your own change request
+      description: |
+        Withdraws a pending request. Only the author may cancel (`403` otherwise). Requests already
+        decided answer `409`. A request body, if sent, is ignored.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: cid
+          in: path
+          required: true
+          description: Change request id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Change request cancelled.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ChangeRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/tokens:
+    get:
+      tags: [Service tokens]
+      operationId: listServiceTokens
+      summary: List service tokens
+      description: Lists the project's service tokens (never the secret itself). Requires the project admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Service tokens fetched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ServiceToken' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [Service tokens]
+      operationId: createServiceToken
+      summary: Create a service token
+      description: |
+        Issues a token scoped to one environment and folder path. The raw token (`vst_...`) is
+        returned once and cannot be retrieved later. Requires the project admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, env]
+              properties:
+                name: { type: string, maxLength: 80 }
+                env: { type: string, description: Environment slug the token is bound to. }
+                path: { type: string, default: /, description: Folder prefix the token may access. }
+                can_write: { type: boolean, default: false, description: Allow PUT /api/v1/secrets. }
+                expire_days: { type: integer, minimum: 0, maximum: 3650, default: 0, description: Days until expiry; 0 means never. }
+                allowed_cidrs:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, example: 203.0.113.0/24 }
+                  description: IP addresses or CIDR ranges allowed to use the token; empty means any.
+      responses:
+        '201':
+          description: Service token created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: { type: string, format: uuid }
+                          name: { type: string }
+                          token: { type: string, description: 'The raw vst_ token, shown once.' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/projects/{pid}/tokens/{tid}:
+    delete:
+      tags: [Service tokens]
+      operationId: revokeServiceToken
+      summary: Revoke a service token
+      description: Revokes the token immediately. Requires the project admin role.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: tid
+          in: path
+          required: true
+          description: Service token id.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Service token revoked (no `data`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/v1/whoami:
+    get:
+      tags: [Machine API]
+      operationId: machineWhoAmI
+      summary: Describe the calling service token
+      description: |
+        Lets the CLI confirm a login and show the token's scope. Authenticated with a service token
+        (`401` if missing, invalid or expired; `403` if used from a disallowed IP). Rate limit: 600
+        requests per minute per token.
+      security:
+        - serviceAuth: []
+      responses:
+        '200':
+          description: Token details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          name: { type: string }
+                          project_id: { type: string, format: uuid }
+                          env: { type: string, description: Environment slug. }
+                          path: { type: string, description: Folder prefix the token is limited to. }
+                          can_write: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/v1/secrets:
+    get:
+      tags: [Machine API]
+      operationId: machineFetchSecrets
+      summary: Fetch secrets for the token's environment
+      description: |
+        Decrypts the live secrets at `path` in the token's environment. The path must be inside the
+        token's folder prefix (`403` otherwise) and defaults to that prefix. References resolve only
+        within the token's scope. `format=json` (default) returns the envelope with `data.secrets`;
+        `dotenv` and `shell` return plain text. Audited as `secret.fetch`. Rate limit: 600 requests
+        per minute per token.
+      security:
+        - serviceAuth: []
+      parameters:
+        - name: path
+          in: query
+          description: Folder path; defaults to the token's prefix.
+          schema: { type: string }
+        - name: recursive
+          in: query
+          schema: { type: boolean, default: false }
+        - name: resolve
+          in: query
+          description: Expand `${...}` references (anything except `false` expands).
+          schema: { type: boolean, default: true }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, dotenv, shell], default: json }
+      responses:
+        '200':
+          description: Secrets.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MachineSecrets' }
+            text/plain:
+              schema: { type: string, example: "DATABASE_URL=postgres://...\n" }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    put:
+      tags: [Machine API]
+      operationId: machinePutSecret
+      summary: Write a secret with a service token
+      description: |
+        Upserts one secret in the token's environment. The token must have `can_write` (`403`
+        otherwise) and the path must be inside its prefix. Unlike the user route this writes
+        directly, even on protected environments (no change request). Without a comment the
+        existing comment is kept. Rate limit: 600 requests per minute per token.
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                path: { type: string, description: Folder path; defaults to the token's prefix. }
+                key: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_.-]{0,127}$' }
+                value: { type: string, maxLength: 65536 }
+                comment: { type: string }
+      responses:
+        '200':
+          description: Secret saved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          key: { type: string }
+                          path: { type: string }
+                          version: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  securitySchemes:
+    userAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT or vpt_ personal access token
+      description: Access token from /api/auth/login, or a personal access token.
+    serviceAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: vst_ service token
+      description: Service token scoped to one environment and path (CLI and CI).
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: vaultly_rt
+      description: httpOnly refresh token cookie, path /api/auth.
+  parameters:
+    StepUp:
+      name: X-Step-Up
+      in: header
+      required: false
+      description: |
+        Step-up token from `/api/me/step-up/finish`, `/api/me/step-up/code` or a second-factor sign-in (valid 5 minutes).
+        Required for browser sessions of users who have a passkey; personal and service tokens never need it.
+      schema: { type: string }
+    OrgId:
+      name: org
+      in: path
+      required: true
+      description: Workspace id.
+      schema: { type: string, format: uuid }
+    ProjectId:
+      name: pid
+      in: path
+      required: true
+      description: Project id.
+      schema: { type: string, format: uuid }
+  headers:
+    RetryAfter:
+      description: Seconds until the limit resets.
+      schema: { type: integer }
+  responses:
+    BadRequest:
+      description: Invalid request body or parameters.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing, invalid or expired credentials.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: The caller's role does not allow this action.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: The resource does not exist (or is not visible to the caller).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: The request conflicts with the current state (duplicate, stale, already decided).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Envelope:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+    Error:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean, enum: [false] }
+        message: { type: string, example: Unauthorized }
+    AccountRegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, example: Ada Lovelace }
+        email: { type: string, format: email, example: ada@example.com }
+        password: { type: string, format: password, minLength: 8, maxLength: 72 }
+        org_name: { type: string, description: First workspace name; defaults to "<name>'s workspace". }
+    AccountLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: ada@example.com }
+        password: { type: string, format: password }
+    AccountLoginMfaRequest:
+      type: object
+      required: [challenge, code]
+      properties:
+        challenge: { type: string, description: Value of `data.challenge` from the login response. }
+        code: { type: string, maxLength: 32, description: 6-digit TOTP code or a recovery code., example: '123456' }
+    AccountUser:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email, example: ada@example.com }
+        name: { type: string, example: Ada Lovelace }
+    AccountAuthResponse:
+      type: object
+      properties:
+        access_token: { type: string, description: Short-lived JWT; send as Bearer. }
+        expires_in: { type: integer, description: Access token lifetime in seconds., example: 900 }
+        user: { $ref: '#/components/schemas/AccountUser' }
+        step_up_token:
+          type: string
+          description: Only after a second-factor sign-in. Send as `X-Step-Up` for 5 minutes.
+    AccountMfaChallenge:
+      type: object
+      description: Returned by login when two-factor sign-in is on.
+      properties:
+        mfa_required: { type: boolean, enum: [true] }
+        challenge: { type: string, description: Lives 5 minutes; dies after 5 wrong answers. }
+        methods:
+          type: array
+          items: { type: string, enum: [passkey, totp, recovery_code] }
+    PasskeyChallengeRequest:
+      type: object
+      required: [challenge]
+      properties:
+        challenge: { type: string }
+    PasskeyAssertionRequest:
+      type: object
+      required: [credential]
+      properties:
+        credential:
+          type: object
+          description: The `navigator.credentials.get()` result in WebAuthn JSON form (binary fields base64url).
+    PasskeyLoginFinishRequest:
+      allOf:
+        - $ref: '#/components/schemas/PasskeyChallengeRequest'
+        - $ref: '#/components/schemas/PasskeyAssertionRequest'
+    PasskeyRegisterFinishRequest:
+      type: object
+      required: [name, credential]
+      properties:
+        name: { type: string, maxLength: 64, example: MacBook Touch ID }
+        credential:
+          type: object
+          description: The `navigator.credentials.create()` result in WebAuthn JSON form (binary fields base64url).
+    PasskeyCreationOptions:
+      type: object
+      description: "`{ publicKey: PublicKeyCredentialCreationOptions }` with base64url binary fields."
+      properties:
+        publicKey: { type: object }
+    PasskeyAssertionOptions:
+      type: object
+      description: "`{ publicKey: PublicKeyCredentialRequestOptions }` with base64url binary fields."
+      properties:
+        publicKey: { type: object }
+    Passkey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        transports: { type: array, items: { type: string } }
+        synced: { type: boolean, description: Backed up to a cloud keychain. }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+    PasskeyAdded:
+      type: object
+      properties:
+        passkey: { $ref: '#/components/schemas/Passkey' }
+        recovery_codes:
+          type: array
+          items: { type: string }
+          description: Only when this passkey created the account's recovery codes. Shown once.
+    StepUpToken:
+      type: object
+      properties:
+        step_up_token: { type: string }
+        expires_in: { type: integer, example: 300 }
+    AccountMfaStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        enabled_at: { type: string, format: date-time, nullable: true }
+        recovery_codes_left: { type: integer }
+        setup_started: { type: boolean }
+    AccountMfaSetup:
+      type: object
+      properties:
+        secret: { type: string, description: Base32 TOTP secret for manual entry. }
+        otpauth_url: { type: string, example: 'otpauth://totp/Vaultly:ada@example.com?secret=...&issuer=Vaultly' }
+        qr_png: { type: string, description: QR code PNG (base64 or data URL as produced by the server). }
+    AccountMfaCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, maxLength: 32, example: '123456' }
+    AccountMfaDisableRequest:
+      type: object
+      required: [password, code]
+      properties:
+        password: { type: string, format: password }
+        code: { type: string, maxLength: 32, example: '123456' }
+    AccountRecoveryCodes:
+      type: object
+      properties:
+        recovery_codes:
+          type: array
+          items: { type: string }
+    AccountPersonalTokenRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 80, example: laptop }
+        expire_days: { type: integer, minimum: 0, maximum: 3650, description: 0 or omitted means never expires. }
+    AccountPersonalToken:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, example: vpt_ab12cd }
+        expires_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    AccountPersonalTokenIssued:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        token: { type: string, description: The raw `vpt_...` token; shown only once. }
+    Org:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Acme Platform }
+        role: { type: string, enum: [admin, developer, viewer], description: The caller's role in this workspace. }
+    OrgStats:
+      type: object
+      properties:
+        projects: { type: integer }
+        secrets: { type: integer }
+        tokens: { type: integer }
+        members: { type: integer }
+        events_24h: { type: integer }
+        activity:
+          type: array
+          items:
+            type: object
+            properties:
+              day: { type: string, example: '2026-03-02' }
+              count: { type: integer }
+        recent:
+          type: array
+          description: Admins only.
+          items:
+            type: object
+            properties:
+              actor: { type: string }
+              action: { type: string, example: secret.update }
+              resource: { type: string }
+              project: { type: string, nullable: true }
+              metadata: { type: object, additionalProperties: true }
+              at: { type: string, format: date-time }
+        pending_invites: { type: integer, description: Admins only. }
+        attention:
+          type: array
+          description: Admins only. Tokens and secrets that are expiring, expired or unused.
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [token, secret] }
+              token: { type: string, description: Name of the token or secret key. }
+              project_id: { type: string, format: uuid }
+              project: { type: string }
+              reason: { type: string, example: expires in 3 days }
+    Member:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string }
+        role: { type: string, enum: [admin, developer, viewer] }
+        joined_at: { type: string, format: date-time }
+        env_roles:
+          type: object
+          additionalProperties: { type: string, enum: [none, viewer, developer] }
+          example: { prod: viewer }
+    MemberEnvRoles:
+      type: object
+      properties:
+        roles:
+          type: object
+          additionalProperties: { type: string, enum: [none, viewer, developer] }
+    Invite:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, developer, viewer] }
+        env_roles:
+          type: object
+          additionalProperties: { type: string, enum: [none, viewer, developer] }
+        invited_by: { type: string }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        expired: { type: boolean }
+    InviteCreated:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, developer, viewer] }
+        link: { type: string, description: Invitation URL containing the one-time token., example: 'http://localhost:8080/invite/abc123' }
+    InvitePreview:
+      type: object
+      properties:
+        org: { type: string, description: Workspace name. }
+        email_hint: { type: string, example: 'n***@example.com' }
+        role: { type: string, enum: [admin, developer, viewer] }
+        invited_by: { type: string }
+        state: { type: string, enum: [pending, accepted, expired] }
+        has_account: { type: boolean, description: Whether an account exists for the invited email. }
+    InviteAccepted:
+      type: object
+      properties:
+        org_id: { type: string, format: uuid }
+        org: { type: string }
+        role: { type: string, enum: [admin, developer, viewer] }
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid, nullable: true }
+        project: { type: string, nullable: true }
+        actor_type: { type: string, example: user }
+        actor: { type: string, example: ada@example.com }
+        action: { type: string, example: secret.update }
+        resource: { type: string, example: DATABASE_URL }
+        metadata: { type: object, additionalProperties: true }
+        ip: { type: string }
+        at: { type: string, format: date-time }
+    AuditPage:
+      type: object
+      properties:
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEvent' }
+        next: { type: string, description: Cursor for the next page (pass as `before`); empty string when there are no more events. }
+    BackupRestoreResult:
+      type: object
+      properties:
+        restored: { type: integer, description: Projects re-created. }
+        secrets: { type: integer, description: Secrets re-created. }
+        skipped:
+          type: array
+          items:
+            type: object
+            properties:
+              project: { type: string }
+              reason: { type: string, example: a project with this ID already exists }
+    IdOnly:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+          format: uuid
+    Webhook:
+      type: object
+      required:
+      - id
+      - name
+      - url
+      - events
+      - active
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        events:
+          type: array
+          items:
+            type: string
+          example:
+          - secret.*
+          - token.create
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        last_status:
+          type: integer
+          nullable: true
+          description: HTTP status of the latest delivery (0 if no response).
+        last_error:
+          type: string
+          nullable: true
+        last_delivery_at:
+          type: string
+          format: date-time
+          nullable: true
+    WebhookCreated:
+      type: object
+      required:
+      - id
+      - secret
+      properties:
+        id:
+          type: string
+          format: uuid
+        secret:
+          type: string
+          example: whsec_...
+          description: Signing secret. Returned only on creation.
+    CreateWebhookRequest:
+      type: object
+      required:
+      - name
+      - url
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        url:
+          type: string
+          format: uri
+          description: http:// or https:// endpoint.
+        events:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            pattern: ^(\*|[a-z_]+\.(\*|[a-z_]+))$
+          description: Event patterns such as `secret.*`, `token.create` or `*`. Defaults to `["*"]` when empty. Events starting with `webhook.` are never delivered to subscribers.
+          example:
+          - secret.*
+    UpdateWebhookRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        events:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            pattern: ^(\*|[a-z_]+\.(\*|[a-z_]+))$
+        active:
+          type: boolean
+    WebhookTestResult:
+      type: object
+      required:
+      - status
+      - error
+      - duration_ms
+      properties:
+        status:
+          type: integer
+          description: HTTP status returned by the endpoint, 0 if it could not be reached.
+        error:
+          type: string
+          description: Empty on success.
+        duration_ms:
+          type: integer
+          format: int64
+    WebhookDelivery:
+      type: object
+      required:
+      - action
+      - status
+      - error
+      - attempts
+      - duration_ms
+      - at
+      properties:
+        action:
+          type: string
+          description: Event name, e.g. `secret.update` or `webhook.test`.
+        status:
+          type: integer
+        error:
+          type: string
+        attempts:
+          type: integer
+          description: 1 to 3 (retries after 1 s and 5 s).
+        duration_ms:
+          type: integer
+        at:
+          type: string
+          format: date-time
+    WebhookPayload:
+      type: object
+      description: JSON body POSTed to a webhook endpoint.
+      required:
+      - id
+      - event
+      - created_at
+      - actor
+      - actor_type
+      - resource
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Event id (same as `X-Vaultly-Delivery`).
+        event:
+          type: string
+          example: secret.update
+        created_at:
+          type: string
+          format: date-time
+        project_id:
+          type: string
+          format: uuid
+        project:
+          type: string
+          description: Project name.
+        actor:
+          type: string
+        actor_type:
+          type: string
+          example: user
+        resource:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    Integration:
+      type: object
+      required:
+      - id
+      - name
+      - provider
+      - env
+      - path
+      - auto_sync
+      - config
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        provider:
+          type: string
+          enum:
+          - github
+          - vercel
+          - railway
+        env:
+          type: string
+          description: Environment slug.
+        path:
+          type: string
+          example: /
+        auto_sync:
+          type: boolean
+        config:
+          type: object
+          additionalProperties:
+            type: string
+          description: Non-secret provider fields only (`token` is omitted).
+        last_synced_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_status:
+          type: string
+          description: '`ok`, `error` or empty if never synced.'
+        last_error:
+          type: string
+    CreateIntegrationRequest:
+      type: object
+      required:
+      - provider
+      - name
+      - env
+      - config
+      properties:
+        provider:
+          type: string
+          enum:
+          - github
+          - vercel
+          - railway
+        name:
+          type: string
+          maxLength: 80
+        env:
+          type: string
+          description: Slug of an existing environment of the project.
+        path:
+          type: string
+          description: Folder path to push (normalised); empty means the root.
+          example: /
+        config:
+          type: object
+          additionalProperties:
+            type: string
+          description: Provider specific settings, see the operation description.
+          example:
+            token: ghp_...
+            repo: acme/api
+            environment: production
+        auto_sync:
+          type: boolean
+          default: false
+    UpdateIntegrationRequest:
+      type: object
+      required:
+      - auto_sync
+      properties:
+        auto_sync:
+          type: boolean
+    IntegrationSyncResult:
+      type: object
+      required:
+      - pushed
+      - skipped
+      properties:
+        pushed:
+          type: integer
+        skipped:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Secret names the provider cannot accept.
+    DynamicSecret:
+      type: object
+      required:
+      - id
+      - name
+      - provider
+      - env
+      - target
+      - grants
+      - default_ttl_s
+      - max_ttl_s
+      - active_leases
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        provider:
+          type: string
+          example: postgres
+        env:
+          type: string
+          description: Environment slug.
+        target:
+          type: object
+          properties:
+            host:
+              type: string
+            database:
+              type: string
+            admin_user:
+              type: string
+        grants:
+          type: array
+          items:
+            type: string
+        default_ttl_s:
+          type: integer
+        max_ttl_s:
+          type: integer
+        active_leases:
+          type: integer
+    CreateDynamicSecretRequest:
+      type: object
+      required:
+      - name
+      - env
+      - admin_url
+      properties:
+        name:
+          type: string
+          maxLength: 60
+          description: Slugified by the server.
+        env:
+          type: string
+          description: Environment slug.
+        admin_url:
+          type: string
+          example: postgres://admin:pw@db.internal:5432/app
+          description: postgres:// or postgresql:// connection string of a role with CREATEROLE.
+        grants:
+          type: array
+          items:
+            type: string
+          description: SQL statements run after the role is created; `{{name}}` is replaced with the quoted role.
+          example:
+          - GRANT SELECT ON ALL TABLES IN SCHEMA public TO {{name}}
+        default_ttl_s:
+          type: integer
+          minimum: 0
+          description: Seconds, at least 60 when set. Default 3600.
+        max_ttl_s:
+          type: integer
+          minimum: 0
+          maximum: 2592000
+          description: Seconds, at least default_ttl_s, at most 30 days. Default 86400.
+    LeaseRequest:
+      type: object
+      properties:
+        ttl_seconds:
+          type: integer
+          description: Requested lifetime; clamped to [60, max_ttl_s]. 0 or omitted uses the default.
+    LeaseCredentials:
+      type: object
+      required:
+      - lease_id
+      - username
+      - password
+      - connection_url
+      - expires_at
+      properties:
+        lease_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          example: v_k3j9x0q2m1a7b5cz
+        password:
+          type: string
+          description: Shown only once.
+        connection_url:
+          type: string
+          description: Connection string containing the password. Shown only once.
+        expires_at:
+          type: string
+          format: date-time
+    Lease:
+      type: object
+      required:
+      - id
+      - username
+      - expires_at
+      - created_by
+      - created_at
+      - state
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum:
+          - active
+          - expired
+          - revoked
+        revoke_error:
+          type: string
+          description: Set when dropping the role failed; empty otherwise.
+    Environment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        protected: { type: boolean, description: Non-admin changes need approval. }
+    ProjectSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        secret_count: { type: integer }
+        last_activity: { type: string, format: date-time, nullable: true }
+        environments:
+          type: array
+          items: { $ref: '#/components/schemas/Environment' }
+    ProjectCreated:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        environments:
+          type: array
+          items: { $ref: '#/components/schemas/Environment' }
+    ProjectDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        org_id: { type: string, format: uuid }
+        name: { type: string }
+        role: { type: string, enum: [admin, developer, viewer], description: The caller's effective role. }
+        environments:
+          type: array
+          items: { $ref: '#/components/schemas/Environment' }
+    Secret:
+      type: object
+      description: Secret metadata. `value` and `resolved` appear only on reveal and rotate; `env` is set on reads and writes by id but may be absent in folder listings.
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        path: { type: string }
+        version: { type: integer }
+        comment: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+        updated_at: { type: string, format: date-time }
+        updated_by: { type: string }
+        value: { type: string, description: Decrypted value (reveal and rotate only). }
+        resolved: { type: string, description: 'Value with references expanded (reveal only, when it differs).' }
+        env: { type: string, description: Environment slug. }
+    SecretListing:
+      type: object
+      properties:
+        path: { type: string }
+        secrets:
+          type: array
+          items: { $ref: '#/components/schemas/Secret' }
+        folders:
+          type: array
+          items: { type: string }
+          description: Names of direct sub-folders.
+    SecretVersion:
+      type: object
+      properties:
+        version: { type: integer }
+        action: { type: string, description: 'create, update, rollback or rotate.' }
+        actor: { type: string }
+        at: { type: string, format: date-time }
+    SecretCompare:
+      type: object
+      properties:
+        envs:
+          type: array
+          items: { type: string }
+        path: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              key: { type: string }
+              variant:
+                type: object
+                additionalProperties: { type: integer }
+                description: Environment slug to value group. Equal values share a number; absent means missing there.
+              status: { type: string, enum: [same, differs, missing] }
+        summary:
+          type: object
+          properties:
+            same: { type: integer }
+            differs: { type: integer }
+            missing: { type: integer }
+    MachineSecrets:
+      type: object
+      properties:
+        secrets:
+          type: object
+          additionalProperties: { type: string }
+          description: Key to decrypted value.
+    ChangeRequest:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        env: { type: string }
+        path: { type: string }
+        key: { type: string }
+        op: { type: string, enum: [set, delete] }
+        comment: { type: string }
+        base_version: { type: integer, description: Version of the secret the author saw (0 = did not exist). }
+        current_version: { type: integer }
+        stale: { type: boolean, description: The secret changed after the request was opened. }
+        status: { type: string, enum: [pending, applied, rejected, cancelled] }
+        author_id: { type: string, format: uuid }
+        author: { type: string }
+        reviewer_id: { type: string, format: uuid, nullable: true }
+        reviewer: { type: string }
+        note: { type: string }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time, nullable: true }
+    ChangeRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/ChangeRequest'
+        - type: object
+          properties:
+            proposed: { type: string, nullable: true, description: Proposed plaintext value (null for deletes). }
+            current: { type: string, nullable: true, description: Current plaintext value (null if the secret does not exist). }
+    ChangeDecision:
+      type: object
+      properties:
+        note: { type: string, maxLength: 500 }
+    ServiceToken:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, description: 'First characters of the token, for recognition.' }
+        env: { type: string }
+        path: { type: string }
+        can_write: { type: boolean }
+        allowed_cidrs:
+          type: array
+          items: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }

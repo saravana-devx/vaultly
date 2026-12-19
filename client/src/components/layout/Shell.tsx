@@ -50,7 +50,8 @@ const cardCollapsed =
 const isMac =
   typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 
-export default function Shell() {
+// onAskDocs opens the docs assistant; it is undefined when the server has none.
+export default function Shell({ onAskDocs }: { onAskDocs?: () => void }) {
   const { user, orgs, orgId, org, switchOrg, logout } = useAuth();
   const nav = useNavigate();
   const { pathname } = useLocation();
@@ -452,6 +453,7 @@ export default function Shell() {
         onClose={() => setPalette(false)}
         projects={projects}
         admin={admin}
+        onAskDocs={onAskDocs}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth";
 import { Landing } from "@/features/landing";
@@ -10,6 +10,7 @@ import { Members, Invite } from "@/features/members";
 import { Audit } from "@/features/audit";
 import { Settings } from "@/features/settings";
 import { Docs } from "@/features/docs";
+import { AssistantWidget, useAssistantStatus } from "@/features/assistant";
 import { ConfirmHost, Toaster } from "@/components/ui";
 import { spinner, splash } from "@/components/ui";
 
@@ -50,6 +51,8 @@ function Public({ children }: { children: ReactElement }) {
 
 export default function App() {
   const { user, loading } = useAuth();
+  const assistant = useAssistantStatus(!!user).data?.enabled ?? false;
+  const [chatOpen, setChatOpen] = useState(false);
   return (
     <>
       <Routes>
@@ -88,7 +91,9 @@ export default function App() {
           path="/dashboard"
           element={
             <Private>
-              <Shell />
+              <Shell
+                onAskDocs={assistant ? () => setChatOpen(true) : undefined}
+              />
             </Private>
           }
         >
@@ -101,6 +106,16 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {/* Here, not in the Shell, so one chat follows the user between the app and the docs. */}
+      {user && assistant && (
+        <AssistantWidget
+          key={user.id}
+          userId={user.id}
+          name={user.name}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+        />
+      )}
       <Toaster />
       <ConfirmHost />
       <StepUpPrompt />

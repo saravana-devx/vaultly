@@ -11,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"vaultly/internal/access"
+	"vaultly/internal/ai"
 	"vaultly/internal/audit"
 	"vaultly/internal/auth"
 	"vaultly/internal/backup"
@@ -95,6 +96,16 @@ func New(d Deps) (*App, error) {
 		Dynamic:     dynamic.NewHandler(dyn),
 		Backup:      backup.NewHandler(backup.NewService(backup.NewRepository(db, d.PII), accessSvc, keys, d.PII, d.Audit)),
 		Audit:       audit.NewHandler(audit.NewReader(db, accessSvc, d.PII)),
+	}
+
+	if cfg.AI.Enabled {
+		docs := ai.NewRepository(db)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := docs.CheckReady(ctx); err != nil {
+			return nil, err
+		}
+		h.AI = ai.NewHandler(ai.NewService(docs, ai.NewHTTPClient(cfg.AI)))
 	}
 
 	mw := middleware.New(sessions, tokens, newLimiter(cfg, d.Redis), cfg.CORSOrigins).WithStepUp(passkeys)

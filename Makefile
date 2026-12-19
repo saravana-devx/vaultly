@@ -9,7 +9,7 @@ GO_RUN       := docker run --rm -v "$(CURDIR)/engine":/src -v vaultly-gomod:/go/
 s            ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help demo up dev dev-logs down restart build ps logs psql redis test vet fmt check prod-up prod-down prod-ps prod-logs backup
+.PHONY: help demo up dev dev-logs down restart build ps logs psql redis ingest test vet fmt check prod-up prod-down prod-ps prod-logs backup
 
 help: ## show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -50,6 +50,9 @@ psql: ## open a psql shell on the app database
 
 redis: ## open redis-cli
 	$(COMPOSE) exec redis redis-cli
+
+ingest: ## index docs/*.md for the docs assistant (needs GEMINI_API_KEY in .env)
+	$(COMPOSE) exec engine ingest
 
 ## ---- quality --------------------------------------------------------------------------------
 

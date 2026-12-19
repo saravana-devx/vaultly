@@ -59,11 +59,13 @@ export default function CommandPalette({
   onClose,
   projects,
   admin,
+  onAskDocs,
 }: {
   open: boolean;
   onClose: () => void;
   projects: Row[];
   admin: boolean;
+  onAskDocs?: () => void;
 }) {
   const nav = useNavigate();
   useScrollLock(open);
@@ -120,6 +122,18 @@ export default function CommandPalette({
         icon: "cog",
         run: go("/dashboard/settings"),
       },
+      ...(onAskDocs
+        ? [
+            {
+              id: "p:assistant",
+              kind: "Action",
+              label: "Ask the docs",
+              desc: "Get an answer about how Vaultly works",
+              icon: "sparkles",
+              run: onAskDocs,
+            },
+          ]
+        : []),
       {
         id: "p:docs",
         kind: "Page",
@@ -158,7 +172,7 @@ export default function CommandPalette({
       run: go(`/dashboard/projects/${p.id}`),
     }));
     return [...actions, ...pages, ...proj];
-  }, [projects, admin, nav]);
+  }, [projects, admin, onAskDocs, nav]);
 
   // With nothing typed: Recent first, then the rest in groups. While typing: best matches first.
   const { shown, grouped } = useMemo(() => {

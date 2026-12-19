@@ -37,6 +37,18 @@ docker run --rm --network vaultly_default \
   -v "$PWD/engine":/src:ro -v vaultly-gomod:/go/pkg -w /src golang:1.26-alpine go test ./...
 ```
 
+## Docs assistant (optional)
+
+A chat button in the app (`POST /api/ai/ask`) answers questions about Vaultly from `docs/*.md` (RAG: pgvector search, Gemini embeddings, a Groq chat model). Off by default. It has no tools and never sees secret values, but questions and docs are sent to Google and Groq.
+
+```bash
+# in .env: AI_ENABLED=true, GEMINI_API_KEY=..., GROQ_API_KEY=...
+make up                         # Postgres is built with pgvector; the table is created at startup
+make ingest                     # index docs/*.md; run again after editing them
+```
+
+The production compose file does not include pgvector yet, so the assistant is dev-only for now.
+
 ## Deploy (HTTPS on a single server)
 
 ```bash
