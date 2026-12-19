@@ -1,5 +1,10 @@
 // Human wording for audit actions, shared by the dashboard feed and the audit table.
 const EVENTS: Record<string, [string, string]> = {
+  "agent.issue": ["Approved an AI agent", "ok"],
+  "agent.use": ["Agent used a secret", "info"],
+  "agent.done": ["Deleted the agent's login", "ok"],
+  "agent.deny": ["Refused an AI agent", "bad"],
+  "agent.revoke": ["Took back an agent's access", "warn"],
   "audit.search": ["Searched the audit log", "info"],
   "auth.login": ["Signed in", "info"],
   "auth.register": ["Created account", "ok"],

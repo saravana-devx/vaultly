@@ -198,6 +198,37 @@ func (s *Service) TokenLease(ctx context.Context, a principal.Actor, name string
 	return l, nil
 }
 
+// Find returns the id of a dynamic secret that the user may take a lease on.
+func (s *Service) Find(ctx context.Context, a principal.Actor, projectID uuid.UUID, env, name string) (uuid.UUID, error) {
+	p, err := s.access.Project(ctx, a.UserID, projectID, access.RoleViewer)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := s.access.NeedEnv(ctx, p, a.UserID, env, access.RoleDeveloper); err != nil {
+		return uuid.Nil, err
+	}
+	envID, err := s.access.EnvID(ctx, projectID, env)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return s.repo.IDByName(ctx, projectID, envID, name)
+}
+
+// LeaseForAgent makes a login for an AI agent. The caller has checked the agent's token, which a person
+// with access approved, and writes the audit entry.
+func (s *Service) LeaseForAgent(ctx context.Context, projectID, id uuid.UUID, agent string, ttl time.Duration) (*Lease, error) {
+	row, err := s.repo.ConfigForLease(ctx, id, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return s.issue(ctx, row, int(ttl.Seconds()), "agent:"+agent)
+}
+
+// EndLease deletes a login before its time. One that is already gone is fine.
+func (s *Service) EndLease(ctx context.Context, leaseID uuid.UUID) error {
+	return s.revokeOne(ctx, leaseID, uuid.Nil)
+}
+
 func (s *Service) issue(ctx context.Context, row *ConfigRow, ttl int, createdBy string) (*Lease, error) {
 	if ttl <= 0 {
 		ttl = row.DefaultTTL

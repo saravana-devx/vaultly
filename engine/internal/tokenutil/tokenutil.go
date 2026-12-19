@@ -13,6 +13,7 @@ const (
 	PrefixService  = "vst_"
 	PrefixPersonal = "vpt_"
 	PrefixInvite   = "vin_"
+	PrefixAgent    = "vat_"
 )
 
 func New(prefix string) (raw string, hash []byte) {

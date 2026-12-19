@@ -5,6 +5,7 @@ import "slices"
 // Actions lists every action the engine records. Search accepts only these, and a test keeps the
 // list in step with the code.
 var Actions = []string{
+	"agent.deny", "agent.done", "agent.issue", "agent.revoke", "agent.use",
 	"audit.search",
 	"auth.login", "auth.mfa_disabled", "auth.mfa_enabled", "auth.mfa_failed", "auth.mfa_recovery_regenerated",
 	"auth.passkey_added", "auth.passkey_removed", "auth.recovery_code_used", "auth.register",

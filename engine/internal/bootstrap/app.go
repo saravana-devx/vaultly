@@ -11,6 +11,8 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"vaultly/internal/access"
+	"vaultly/internal/agentrun"
+	"vaultly/internal/agenttoken"
 	"vaultly/internal/ai"
 	"vaultly/internal/audit"
 	"vaultly/internal/auth"
@@ -84,6 +86,8 @@ func New(d Deps) (*App, error) {
 
 	auditReader := audit.NewReader(db, accessSvc, d.PII)
 
+	agentTokens := agenttoken.NewService(agenttoken.NewRepository(db, d.PII), accessSvc, keys, dyn, d.Audit)
+
 	h := routes.Handlers{
 		User:        user.NewHandler(users),
 		Passkey:     passkey.NewHandler(passkeys),
@@ -98,6 +102,8 @@ func New(d Deps) (*App, error) {
 		Dynamic:     dynamic.NewHandler(dyn),
 		Backup:      backup.NewHandler(backup.NewService(backup.NewRepository(db, d.PII), accessSvc, keys, d.PII, d.Audit)),
 		Audit:       audit.NewHandler(auditReader),
+		AgentToken:  agenttoken.NewHandler(agentTokens),
+		AgentRun:    agentrun.NewHandler(agentrun.NewService(cfg.AgentURL, cfg.AgentSampleDBURL, agentTokens, secrets, dyn)),
 	}
 
 	if cfg.AI.Enabled {
@@ -119,6 +125,7 @@ func New(d Deps) (*App, error) {
 	jan := janitor.New(20*time.Second,
 		janitor.JobFunc(func(ctx context.Context) { dyn.RevokeExpired(ctx) }),
 		janitor.JobFunc(secrets.AnnounceExpired),
+		janitor.JobFunc(agentTokens.Prune),
 	)
 	return &App{router: r, janitor: jan, port: cfg.Port}, nil
 }

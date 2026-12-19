@@ -46,6 +46,9 @@ type Config struct {
 	KeyCacheTTL  time.Duration
 
 	AI AI
+
+	AgentURL         string // the report agent (agents/db-report-bot); empty = no AI agents page
+	AgentSampleDBURL string // admin login of the sample reports database, offered as a ready-made dynamic secret
 }
 
 func Load() (*Config, error) {
@@ -74,6 +77,9 @@ func Load() (*Config, error) {
 		BaoKey:       get("BAO_KEY_NAME", "vaultly"),
 
 		AI: LoadAI(),
+
+		AgentURL:         strings.TrimRight(os.Getenv("AGENT_URL"), "/"),
+		AgentSampleDBURL: os.Getenv("AGENT_SAMPLE_DB_URL"),
 	}
 	if b := os.Getenv("KAFKA_BROKERS"); b != "" {
 		c.KafkaBrokers = strings.Split(b, ",")

@@ -32,6 +32,10 @@ x-engine-env: &engine-env
   GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-2}
   GROQ_API_KEY: ${GROQ_API_KEY:-}
   GROQ_CHAT_MODEL: ${GROQ_CHAT_MODEL:-openai/gpt-oss-120b}
+  # Report agent (AI agents page). With this login, which can only create others, Vaultly
+  # makes one for each report and deletes it afterwards. It becomes a dynamic secret on request.
+  AGENT_URL: http://report-agent:8090
+  AGENT_SAMPLE_DB_URL: postgres://vaultly:${REPORTS_VAULTLY_PASSWORD:-reports-vaultly-demo-only}@reports-db:5432/reports
 
 x-ratelimiter-env: &ratelimiter-env
   POSTGRES_HOST: ratelimiter-db
@@ -170,6 +174,29 @@ services:
       - baotoken:/token:ro
       - ./docs:/docs:ro # read by `make ingest` only
     ports: ["${API_PORT:-8080}:8080"]
+
+  # An AI agent that uses a secret its model never sees. Internal only: it trusts the engine to have
+  # checked the user, so never publish its port.
+  report-agent:
+    build: ./agents/db-report-bot
+    container_name: vaultly-report-agent
+    environment:
+      VAULTLY_URL: http://engine:8080
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_CHAT_MODEL: ${GROQ_CHAT_MODEL:-openai/gpt-oss-120b}
+
+  # Made-up orders for the agent's reports. Internal only, and rebuilt from the seed file when recreated.
+  reports-db:
+    image: postgres:16-alpine
+    container_name: vaultly-reports-db
+    environment:
+      POSTGRES_DB: reports
+      POSTGRES_PASSWORD: ${REPORTS_DB_ADMIN_PASSWORD:-reports-admin-demo-only}
+      REPORTS_READER_PASSWORD: ${REPORTS_READER_PASSWORD:-reports-demo-only}
+      REPORTS_VAULTLY_PASSWORD: ${REPORTS_VAULTLY_PASSWORD:-reports-vaultly-demo-only}
+    volumes:
+      - ./agents/db-report-bot/demo/seed.sql:/docker-entrypoint-initdb.d/1-seed.sql:ro
+      - ./agents/db-report-bot/demo/temporary-logins.sql:/docker-entrypoint-initdb.d/2-temporary-logins.sql:ro
 
   client:
     build:

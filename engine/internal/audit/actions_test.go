@@ -12,7 +12,7 @@ import (
 
 // Every action name written in the engine's code must be in Actions, and the other way round.
 func TestActionsMatchTheCode(t *testing.T) {
-	re := regexp.MustCompile(`"((?:audit|auth|change|dynamic|environment|integration|member|org|project|secret|token|webhook)\.[a-z_]+)"`)
+	re := regexp.MustCompile(`"((?:agent|audit|auth|change|dynamic|environment|integration|member|org|project|secret|token|webhook)\.[a-z_]+)"`)
 	used := map[string]bool{}
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || d.Name() == "actions.go" {

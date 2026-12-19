@@ -59,12 +59,14 @@ export default function CommandPalette({
   onClose,
   projects,
   admin,
+  agents,
   onAskDocs,
 }: {
   open: boolean;
   onClose: () => void;
   projects: Row[];
   admin: boolean;
+  agents: boolean;
   onAskDocs?: () => void;
 }) {
   const nav = useNavigate();
@@ -102,6 +104,18 @@ export default function CommandPalette({
         icon: "users",
         run: go("/dashboard/members"),
       },
+      ...(agents
+        ? [
+            {
+              id: "p:agents",
+              kind: "Page",
+              label: "AI agents",
+              desc: "Ask for a report and approve the secret it needs",
+              icon: "bot",
+              run: go("/dashboard/agents"),
+            },
+          ]
+        : []),
       ...(admin
         ? [
             {
@@ -172,7 +186,7 @@ export default function CommandPalette({
       run: go(`/dashboard/projects/${p.id}`),
     }));
     return [...actions, ...pages, ...proj];
-  }, [projects, admin, onAskDocs, nav]);
+  }, [projects, admin, agents, onAskDocs, nav]);
 
   // With nothing typed: Recent first, then the rest in groups. While typing: best matches first.
   const { shown, grouped } = useMemo(() => {

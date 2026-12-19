@@ -13,6 +13,11 @@ services:
       - gomod:/go/pkg/mod
       - gobuild:/root/.cache/go-build
 
+  report-agent:
+    command: ["npx", "tsx", "watch", "src/server.ts"]
+    volumes:
+      - ./agents/db-report-bot/src:/app/src:ro
+
   client:
     build:
       target: dev

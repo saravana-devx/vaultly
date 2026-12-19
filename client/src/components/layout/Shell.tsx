@@ -6,6 +6,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { useAgentStatus } from "@/features/agents";
 import { useProjects } from "@/features/projects";
 import { useAuth } from "@/features/auth";
 import {
@@ -61,6 +62,7 @@ export default function Shell({ onAskDocs }: { onAskDocs?: () => void }) {
     scroller.current?.scrollTo(0, 0);
   }, [pathname]);
   const { data: projects = [] } = useProjects(orgId ?? undefined);
+  const agents = useAgentStatus().data?.enabled ?? false;
   const [palette, setPalette] = useState(false);
   // Phones and small tablets: the sidebar becomes a drawer that slides in from the left.
   const [navOpen, setNavOpen] = useState(false);
@@ -233,6 +235,12 @@ export default function Shell({ onAskDocs }: { onAskDocs?: () => void }) {
           <Icon name="users" />
           <span className={nl}>Members</span>
         </NavLink>
+        {agents && (
+          <NavLink to="/dashboard/agents" className={link} title="AI agents">
+            <Icon name="bot" />
+            <span className={nl}>AI agents</span>
+          </NavLink>
+        )}
         {admin && (
           <NavLink to="/dashboard/audit" className={link} title="Audit log">
             <Icon name="log" />
@@ -453,6 +461,7 @@ export default function Shell({ onAskDocs }: { onAskDocs?: () => void }) {
         onClose={() => setPalette(false)}
         projects={projects}
         admin={admin}
+        agents={agents}
         onAskDocs={onAskDocs}
       />
     </div>

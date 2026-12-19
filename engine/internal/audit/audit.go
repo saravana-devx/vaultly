@@ -23,7 +23,7 @@ type Event struct {
 	ID         uuid.UUID      `json:"id"`
 	OrgID      uuid.UUID      `json:"org_id"`
 	ProjectID  *uuid.UUID     `json:"project_id,omitempty"`
-	ActorType  string         `json:"actor_type"` // user | token | system
+	ActorType  string         `json:"actor_type"` // user | token | agent | system
 	ActorID    string         `json:"actor_id"`
 	ActorLabel string         `json:"actor_label"`
 	Action     string         `json:"action"`

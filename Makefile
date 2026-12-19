@@ -9,7 +9,7 @@ GO_RUN       := docker run --rm -v "$(CURDIR)/engine":/src -v vaultly-gomod:/go/
 s            ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help demo up dev dev-logs down restart build ps logs psql redis ingest test vet fmt check prod-up prod-down prod-ps prod-logs backup
+.PHONY: help demo up dev dev-logs down restart build ps logs psql redis ingest agent-demo test vet fmt check prod-up prod-down prod-ps prod-logs backup
 
 help: ## show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -53,6 +53,9 @@ redis: ## open redis-cli
 
 ingest: ## index docs/*.md for the docs assistant (needs GEMINI_API_KEY in .env)
 	$(COMPOSE) exec engine ingest
+
+agent-demo: ## an AI agent uses a secret it never sees (needs Node 22+ and GROQ_API_KEY)
+	@sh agents/db-report-bot/demo/run.sh
 
 ## ---- quality --------------------------------------------------------------------------------
 

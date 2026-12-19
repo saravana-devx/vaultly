@@ -51,6 +51,10 @@ export const auditLog: DocPage = {
             <code key="t2">token.create, token.revoke, token.denied</code>,
           ],
           [
+            <b key="g">AI agents</b>,
+            <code key="g2">agent.issue, use, done, deny, revoke</code>,
+          ],
+          [
             <b key="m">Members</b>,
             <code key="m2">
               member.add, remove, role_change, invite, invite_revoke, join,

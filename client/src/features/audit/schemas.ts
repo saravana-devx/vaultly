@@ -9,7 +9,13 @@ export const auditEventSchema = z.looseObject({
   at: z.string(),
   project: z.string().nullish(),
   project_id: z.string().nullish(),
-  metadata: z.looseObject({ env: z.string().optional() }).nullish(),
+  metadata: z
+    .looseObject({
+      env: z.string().optional(),
+      agent_name: z.string().optional(), // AI agent events
+      reason: z.string().optional(),
+    })
+    .nullish(),
 });
 
 export const auditPageSchema = z.looseObject({

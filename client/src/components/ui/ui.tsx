@@ -145,6 +145,12 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M18 3v4M16 5h4M18.5 16.5v4M16.5 18.5h4" />
     </>
   ),
+  bot: (
+    <>
+      <rect x="4" y="8" width="16" height="11" rx="3" />
+      <path d="M12 8V4.5M9.2 12.8v1.4M14.8 12.8v1.4M2 12.5v3M22 12.5v3" />
+    </>
+  ),
   send: <path d="M12 19V5M6 11l6-6 6 6" />,
   pulse: <path d="M3 12h4l2.5-7 4 14 2.5-7H21" />,
   shield: (

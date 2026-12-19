@@ -7,6 +7,7 @@ import { Shell } from "@/components/layout";
 import { Dashboard } from "@/features/dashboard";
 import { Projects, Project } from "@/features/projects";
 import { Members, Invite } from "@/features/members";
+import { Agents } from "@/features/agents";
 import { Audit } from "@/features/audit";
 import { Settings } from "@/features/settings";
 import { Docs } from "@/features/docs";
@@ -101,6 +102,7 @@ export default function App() {
           <Route path="projects" element={<Projects />} />
           <Route path="projects/:pid" element={<Project />} />
           <Route path="members" element={<Members />} />
+          <Route path="agents" element={<Agents />} />
           <Route path="audit" element={<Audit />} />
           <Route path="settings" element={<Settings />} />
         </Route>

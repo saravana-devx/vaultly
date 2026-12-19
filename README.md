@@ -49,6 +49,16 @@ make ingest                     # index docs/*.md; run again after editing them
 
 The production compose file does not include pgvector yet, so the assistant is dev-only for now.
 
+## AI agents: use a secret without showing it to the model
+
+An agent's *code* can use a credential while the *model* never sees it. A human approves one secret, Vaultly issues a token that works once for 2 minutes, and the tool code trades it for the secret. With a [dynamic secret](docs/dynamic-secrets.md), that is a database login made for this one use and deleted right after. [`agents/db-report-bot`](agents/db-report-bot/README.md) is a working LangGraph.js example:
+
+Open **AI agents** in the app: ask for a report, approve the secret, and see the same token and password refused afterwards. Or run the same story in a terminal:
+
+```bash
+make agent-demo                 # needs the dev stack with demo data, Node 22+ and GROQ_API_KEY in .env
+```
+
 ## Deploy (HTTPS on a single server)
 
 ```bash

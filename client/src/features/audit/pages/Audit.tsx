@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth";
 import { useAssistantStatus } from "@/features/assistant";
 import { Avatar, Icon, shortName } from "@/components/ui";
@@ -31,6 +32,7 @@ const KINDS: [string, string][] = [
   ["", "All events"],
   ["secret", "Secrets"],
   ["token", "Service tokens"],
+  ["agent", "AI agents"],
   ["auth", "Sign-ins"],
   ["member", "Members"],
   ["project", "Projects"],
@@ -49,7 +51,12 @@ const uniqueById = (rows: AuditEvent[]) => {
 
 export default function Audit() {
   const { orgId } = useAuth();
-  const [kind, setKind] = useState("");
+  const [params] = useSearchParams();
+  // /dashboard/audit?kind=agent opens with that type chosen
+  const [kind, setKind] = useState(() => {
+    const k = params.get("kind") ?? "";
+    return KINDS.some(([value]) => value === k) ? k : "";
+  });
   const [q, setQ] = useState("");
   const aiSearch = useAssistantStatus(true).data?.enabled ?? false;
   // Results of a plain-English search replace the list until they are cleared.
@@ -193,6 +200,15 @@ export default function Audit() {
                       >
                         {e.resource}
                         {e.metadata?.env && <span> · {e.metadata.env}</span>}
+                      </div>
+                    )}
+                    {e.action.startsWith("agent.") && (
+                      <div
+                        className="mt-0.5 overflow-hidden text-[12.5px] leading-[1.4] text-ellipsis whitespace-nowrap text-muted"
+                        title={e.metadata?.reason}
+                      >
+                        {e.metadata?.agent_name}:{" "}
+                        {e.metadata?.reason?.replace(/_/g, " ")}
                       </div>
                     )}
                   </td>
